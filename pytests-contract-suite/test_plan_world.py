@@ -733,3 +733,60 @@ def test_775_the_two_plans_agree_when_the_newest_holder_pins_the_old_provider(
     for label, doc in (("fast", fast_doc), ("resolver", res_doc)):
         assert not doc.get("stale-bindings"), (label, doc.get("stale-bindings"))
         assert [e["version"] for e in doc["entries"] if e["package"] == "p775pick"] == ["2"], label
+
+
+def test_787_a_tied_or_group_keeps_the_installed_slot(mrg_binary, fixture_env, tmp_path):
+    """Backlog #787, owner answer Q1 (B) of 2026-11-28: `w787user` needs
+    `|| ( w787p:2 w787p:1 )`, slot 1 is installed and both slots' best versions match their arm.
+    The plan keeps slot 1 and pulls no new slot. Expected behaviour is the owner's decision
+    (charter property 3 is met by either arm), not Portage's (which, under --update, keeps the
+    newer slot's arm first, `dep_check.py:738-810`)."""
+    root = tmp_path / "root"
+    shutil.copytree(fixture_env["ROOT"] + "/var", root / "var", symlinks=True,
+                    ignore=fixtures_copytree_ignore())
+    wfile = root / "var/lib/portage/world"
+    wfile.write_text(wfile.read_text() + "dev-libs/w787user\n")
+    seed_updates_record(root)
+    for cpv, slot, rdepend in (("dev-libs/w787user-1", "0", "|| ( dev-libs/w787p:2 dev-libs/w787p:1 )"),
+                               ("dev-libs/w787p-1", "1", "")):
+        entry = root / "var/db/pkg" / cpv
+        entry.mkdir(parents=True)
+        for key, text in (("CATEGORY", "dev-libs"), ("EAPI", "8"), ("SLOT", slot),
+                          ("repository", "testrepo"), ("RDEPEND", rdepend)):
+            (entry / key).write_text(text + "\n")
+    env = dict(fixture_env, ROOT=str(root), PORTAGE_RUNNING_ROOT=str(root))
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, run.stderr
+    doc = hc.parse_json_output(run.stdout)
+    assert doc is not None, run.stdout
+    assert not [e for e in doc["entries"] if e["package"] == "w787p" and e["slot"] == "2"], doc["entries"]
+
+
+def test_787_the_installed_slot_still_gets_its_newest_visible_version(mrg_binary, fixture_env, tmp_path):
+    """Backlog #787, owner requirement of 2026-11-28, charter property 3 (each package ends at the
+    best visible version that fits the constraints): installed `w787p-1` (slot 1) has a newer
+    visible `w787p-1.1` in the same slot. Choosing the slot-1 arm of `w787user`'s
+    `|| ( w787p:2 w787p:1 )` must not freeze `1`: the plan upgrades slot 1 to `1.1` and still
+    pulls no slot 2."""
+    root = tmp_path / "root"
+    shutil.copytree(fixture_env["ROOT"] + "/var", root / "var", symlinks=True,
+                    ignore=fixtures_copytree_ignore())
+    wfile = root / "var/lib/portage/world"
+    wfile.write_text(wfile.read_text() + "dev-libs/w787user\n")
+    seed_updates_record(root)
+    for cpv, slot, rdepend in (("dev-libs/w787user-1", "0", "|| ( dev-libs/w787p:2 dev-libs/w787p:1 )"),
+                               ("dev-libs/w787p-1", "1", "")):
+        entry = root / "var/db/pkg" / cpv
+        entry.mkdir(parents=True)
+        for key, text in (("CATEGORY", "dev-libs"), ("EAPI", "8"), ("SLOT", slot),
+                          ("repository", "testrepo"), ("RDEPEND", rdepend)):
+            (entry / key).write_text(text + "\n")
+    env = dict(fixture_env, ROOT=str(root), PORTAGE_RUNNING_ROOT=str(root))
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, run.stderr
+    doc = hc.parse_json_output(run.stdout)
+    assert doc is not None, run.stdout
+    rows = [(e["slot"], e["version"], e["outcome"]) for e in doc["entries"] if e["package"] == "w787p"]
+    assert rows == [("1", "1.1", "upgrade")], rows
