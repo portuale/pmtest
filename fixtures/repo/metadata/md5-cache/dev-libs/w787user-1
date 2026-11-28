@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: a tied || group over two slots of one package (backlog #787)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=|| ( dev-libs/w787p:2 dev-libs/w787p:1 )
+SLOT=0
+_md5_=7c5d87dce00fda698a9241aef5c7c61c
