@@ -432,9 +432,8 @@ def test_773_a_consumer_whose_tree_pins_the_old_provider(mrg_binary, emerge_bina
     """Backlog #773. Root `a10`: the installed `p573virt-1` recorded `p569prov:0/5.42=`, and its
     tree ebuild needs `=dev-libs/p569prov-5.42*`. PMS `sec:slot-dep` and charter property 1: a
     plan may not rebuild it against `p569prov-5.44`. The fast plan and the default solver keep the
-    provider and rebuild the consumer; the fast plan also rebuilds the shared VDB's `p569virt-1`
-    through its recorded `||` (owner decision 2026-11-22), needlessly once the provider stays
-    (residue #777). pubgrub first kept the upgrade and named the consumer in the stale-binding
+    provider and rebuild the consumer; the fast plan no longer rebuilds the shared VDB's `p569virt-1`
+    there (#777: its binding is not stale once the provider stays). pubgrub first kept the upgrade and named the consumer in the stale-binding
     NOTE (owner decision Q1 (A), 2026-11-22; plan `LLM/02.773-pubgrub-rebuild-against-tree-pin.opus.md`);
     since #791 (option B) it holds the provider back like the other two and says why
     (`test_791_*`)."""
@@ -442,10 +441,38 @@ def test_773_a_consumer_whose_tree_pins_the_old_provider(mrg_binary, emerge_bina
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(tmp_path / "root")
     fast, res = _view_766(fast_doc, bound, False), _view_766(res_doc, bound, True)
-    assert fast == (set(), {"dev-libs/p573virt", "dev-libs/p569virt"}), fast
+    assert fast == (set(), {"dev-libs/p573virt"}), fast
     assert res == _A10_773[solver], res
     moved = {e["package"] for e in res_doc["entries"] if e.get("outcome") == "upgrade"}
     assert "p569prov" not in moved, moved
+
+
+def test_777_the_fast_plan_names_the_provider_a_seeded_consumer_holds(mrg_binary, fixture_env, tmp_path):
+    """Backlog #777, charter property 5 (a hold-back is named) and property 3 (no needless work).
+    Root `a10`, `mrg --plan-world --sort depend`: the installed `p573virt-1`, outside the world,
+    has a stale binding and a tree that needs `=dev-libs/p569prov-5.42*`, so the plan rebuilds it
+    and keeps the world's `p569prov` at 5.42. The header says so, and the shared VDB's `p569virt-1`,
+    stale only while the provider was still moving, is not rebuilt (nor `p569core`, which only its
+    `||` arm pulled in). Before: no line named the hold, and the plan listed `R p569virt-1` and
+    `N p569core-1.0` (`LLM/evidence/02.777/before/a10.fast-txt.out`)."""
+    env = _root_766(fixture_env, tmp_path, "a10")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "[ebuild   R    ] dev-libs/p573virt-1:0" in run.stdout, run.stdout
+    assert "p569virt" not in run.stdout and "p569core" not in run.stdout, run.stdout
+    assert ("plan-world: dev-libs/p569prov:0 stays at 5.42, not 5.44: =dev-libs/p569prov-5.42* "
+            "required by dev-libs/p573virt-1, which the plan rebuilds") in run.stderr, run.stderr
+
+
+def test_777_a_provider_the_plan_moves_is_not_named_as_held(mrg_binary, fixture_env, tmp_path):
+    """Backlog #777, charter property 5: no hold-back line when nothing holds. Root `pull`: the
+    provider goes to 5.44 and the out-of-walk `p573virt` is refused, not rebuilt."""
+    env = _root_766(fixture_env, tmp_path, "pull")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "stays at" not in run.stderr, run.stderr
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
