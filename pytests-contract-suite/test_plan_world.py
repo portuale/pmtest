@@ -160,6 +160,8 @@ _ROOTS_766 = {
         [("dev-libs/p698rebuild-1", "|| ( " + _BIND_766, "")],
     ),
     "a10": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", _BIND_766, "")]),
+    # #823: a10 with the consumer recording its tree's own pin (what a build from the tree records).
+    "a10pin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", _PIN_766, "")]),
     # #808: the consumer's tree accepts the new provider through a `||` arm naming a package the plan
     # does not merge on its own.
     "a808": (["dev-libs/p569prov"], [("dev-libs/p808virt-1", _BIND_766, "")]),
@@ -462,6 +464,34 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
         assert "No visible version of dev-libs/p573virt accepts dev-libs/p569prov-5.44." in run.stdout, run.stdout
         assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
+    else:
+        assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
+
+
+_SOLVERS_823 = [
+    pytest.param("", id="default", marks=pytest.mark.xfail(
+        strict=True, reason="#826: the default solver does not protect an out-of-walk recorded pin yet")),
+    pytest.param("pubgrub", id="pubgrub"),
+]
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_823)
+def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #823, charter property 1 and PMS `sec:slot-dep`. Root `a10pin`: the installed
+    `p573virt-1`, outside the world, recorded `=dev-libs/p569prov-5.42* dev-libs/p569prov:0/5.42=`
+    (its tree ebuild's own text) and nothing requires `p569prov-5.44`. Upgrading the provider would
+    leave its runtime dependency unmet, so the plan keeps `p569prov` at 5.42 and names the consumer,
+    as on root `a10` (`test_791_*`; owner Q1 (A) of `LLM/02.823-out-of-walk-pin-holder.opus.md`).
+    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver is #826."""
+    env = _root_766(fixture_env, tmp_path, "a10pin")
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            "--update", "--deep", "--getbinpkg=n", "@world"]
+    run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "dev-libs/p569prov-5.44" not in "".join(l for l in run.stdout.splitlines() if l.startswith("[ebuild")), run.stdout
+    assert "dev-libs/p573virt-1: its dependency" not in run.stdout, run.stdout
+    if solver:
+        assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
     else:
         assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
 
