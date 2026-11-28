@@ -160,6 +160,8 @@ _ROOTS_766 = {
         [("dev-libs/p698rebuild-1", "|| ( " + _BIND_766, "")],
     ),
     "a10": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", _BIND_766, "")]),
+    # #823: a10 with the consumer recording its tree's own pin (what a build from the tree records).
+    "a10pin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", _PIN_766, "")]),
     # #808: the consumer's tree accepts the new provider through a `||` arm naming a package the plan
     # does not merge on its own.
     "a808": (["dev-libs/p569prov"], [("dev-libs/p808virt-1", _BIND_766, "")]),
@@ -170,7 +172,6 @@ _ROOTS_766 = {
     # #775: installed 1 accepts the new provider; the newest visible version, 2, still pins the old one.
     "w775": (["dev-libs/p569prov", "dev-libs/p775pick"], [("dev-libs/p775pick-1", _PIN_766, "")]),
 }
-_VIRT_RES_766 = ("dev-libs/p569virt", "=dev-libs/p569prov-5.42*", _NEW_766)
 
 
 def _root_766(fixture_env, tmp_path, name):
@@ -257,10 +258,9 @@ _REINST_PIN_766 = ("dev-libs/p698reinst", "=dev-libs/p569prov-5.42*", _NEW_766)
 _VIRT_766 = "dev-libs/p569virt"
 # Owner decision 2026-11-22: the shared VDB's p569virt-1, stale outside the walk, records
 # `|| ( =…5.42* … ~dev-libs/p569core-1.0 )`. The fast plan reads that `||` best-visible first,
-# finds no pin and rebuilds it (with p569core); the resolver reads it installed-first and
-# refuses on `=…5.42*` (residue #793). This is the only difference on these roots.
-_VIRT_DIFF_768 = {"consumers only the resolver names": [_VIRT_766],
-                  "stale reinstalls only the fast plan lists": [_VIRT_766]}
+# finds no pin and rebuilds it (with p569core). Since #793 (owner Q1 (A), 2026-11-28) both
+# solvers rebuild it too: a recorded `||` with an arm off the provider holds nothing back, so
+# the tree decides. On the roots flagged `virt` all three plans therefore list it as a rebuild.
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -269,7 +269,7 @@ _VIRT_DIFF_768 = {"consumers only the resolver names": [_VIRT_766],
     pytest.param("r703", set(), set(), False, id="r703-provider-held-back"),
     # A recorded pin the tree ebuild lets go: both reinstall it (owner Q4(a), #769).
     pytest.param("r698", set(), {"dev-libs/p698rebuild", "dev-libs/p698reinst"}, True, id="r698-holder-route"),
-    # Only the p569virt difference (owner decision 2026-11-22).
+    # Only the p569virt rebuild (owner decisions 2026-11-22 and 2026-11-28).
     pytest.param("prov", set(), set(), True, id="prov-consumer-outside-the-walk"),
     # A consumer inside the walk with the binding in DEPEND: both rebuild it.
     pytest.param("bdw", set(), {"dev-libs/p698rebuild"}, True, id="bdw-consumer-inside-the-walk"),
@@ -293,32 +293,36 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
     """Backlog #766, #768: charter property 1 (a `:=` binding the plan breaks is repaired or
     said) and property 5 (named). On these roots `mrg --plan-world` and `emerge -puDN @world`
     (both solvers) print the same refusal ROWS (consumer, atom, provider) and rebuild the same
-    consumers, except, where `virt` is set, the shared VDB's out-of-walk `p569virt-1`: the fast
-    plan rebuilds it and the resolver refuses it (owner decision 2026-11-22, residue #793).
+    consumers. Where `virt` is set, all three also rebuild the shared VDB's out-of-walk
+    `p569virt-1` through its recorded `||` arm `~p569core-1.0` (owner decisions 2026-11-22 and
+    2026-11-28 Q1 (A), #793; S0's captures `LLM/evidence/02.793/before/compare-m1.txt`).
     Expected sets come from how each root is built (PMS `sec:slot-dep`) and from the owner's
-    decisions of 2026-11-16 (Q1(a), Q3(a), Q-A (i)) and 2026-11-22, not from either program."""
+    decisions of 2026-11-16 (Q1(a), Q3(a), Q-A (i)), 2026-11-22 and 2026-11-28, not from either
+    program."""
     env = _root_766(fixture_env, tmp_path, name)
     root = tmp_path / "root"
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(root)
     fast, res = _view_766(fast_doc, bound, False), _view_766(res_doc, bound, True)
-    assert _differences_766(fast, res) == (_VIRT_DIFF_768 if virt else {})
-    extra_fast = {_VIRT_766} if virt else set()
-    extra_res = {_VIRT_RES_766} if virt else set()
+    assert _differences_766(fast, res) == {}
+    extra = {_VIRT_766} if virt else set()
     if isinstance(rows, str):  # no visible ebuild: the fast plan says so (null provider), the resolver names the provider
-        assert fast == ({(rows, _BIND_766, None)}, reinstalls | extra_fast), fast
-        assert res == ({(rows, _BIND_766, _NEW_766)} | extra_res, reinstalls), res
+        assert fast == ({(rows, _BIND_766, None)}, reinstalls | extra), fast
+        assert res == ({(rows, _BIND_766, _NEW_766)}, reinstalls | extra), res
     else:
-        assert fast == (rows, reinstalls | extra_fast), fast
-        assert res == (rows | extra_res, reinstalls), res
-    if virt:  # the fast plan's rebuild can be built: the arm package is in the plan
-        assert any(e["category"] + "/" + e["package"] == "dev-libs/p569core" and e.get("outcome") == "new"
-                   for e in fast_doc["entries"]), fast_doc["entries"]
+        assert fast == (rows, reinstalls | extra), fast
+        assert res == (rows, reinstalls | extra), res
+    if virt:  # the rebuild can be built: the arm package is in the plan, on every side
+        for doc in (fast_doc, res_doc):
+            assert any(e["category"] + "/" + e["package"] == "dev-libs/p569core" and e.get("outcome") == "new"
+                       for e in doc["entries"]), doc["entries"]
 
 
 # (fast refusals, fast reinstalls, resolver refusals, resolver reinstalls) per root and solver.
 _PINS_766 = {
-    "bdw": (set(), {"dev-libs/p698rebuild", _VIRT_766}, {_VIRT_RES_766}, set()),
+    # bdw: the resolver's `p569virt` rebuild (no refusal row since #793, owner Q1 (A) 2026-11-28; the
+    # expected sets are the three-plan agreement of S0's `compare-m1.txt` minus the bdeps A4 skips).
+    "bdw": (set(), {"dev-libs/p698rebuild", _VIRT_766}, set(), {_VIRT_766}),
 }
 
 
@@ -466,6 +470,34 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
         assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
 
 
+_SOLVERS_823 = [
+    pytest.param("", id="default", marks=pytest.mark.xfail(
+        strict=True, reason="#826: the default solver does not protect an out-of-walk recorded pin yet")),
+    pytest.param("pubgrub", id="pubgrub"),
+]
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_823)
+def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #823, charter property 1 and PMS `sec:slot-dep`. Root `a10pin`: the installed
+    `p573virt-1`, outside the world, recorded `=dev-libs/p569prov-5.42* dev-libs/p569prov:0/5.42=`
+    (its tree ebuild's own text) and nothing requires `p569prov-5.44`. Upgrading the provider would
+    leave its runtime dependency unmet, so the plan keeps `p569prov` at 5.42 and names the consumer,
+    as on root `a10` (`test_791_*`; owner Q1 (A) of `LLM/02.823-out-of-walk-pin-holder.opus.md`).
+    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver is #826."""
+    env = _root_766(fixture_env, tmp_path, "a10pin")
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            "--update", "--deep", "--getbinpkg=n", "@world"]
+    run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "dev-libs/p569prov-5.44" not in "".join(l for l in run.stdout.splitlines() if l.startswith("[ebuild")), run.stdout
+    assert "dev-libs/p573virt-1: its dependency" not in run.stdout, run.stdout
+    if solver:
+        assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
+    else:
+        assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
+
+
 @pytest.mark.parametrize("solver", _SOLVERS_766)
 def test_808_pubgrub_asks_for_the_arm_that_accepts_the_new_provider(emerge_binary, fixture_env, tmp_path, solver):
     """Backlog #808, PMS `sec:slot-dep` and charter properties 1 and 3. Root `a808`,
@@ -485,6 +517,30 @@ def test_808_pubgrub_asks_for_the_arm_that_accepts_the_new_provider(emerge_binar
     assert rows["dev-libs/p808other-1"] == "N", rows
     assert rows["dev-libs/p808virt-1"].endswith("R"), rows
     assert "p808virt-1: its dependency" not in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_793_both_solvers_rebuild_the_recorded_or_consumer(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #793, PMS `sec:slot-dep` and charter properties 1 and 3, owner decision Q1 (A) of
+    2026-11-28. Root `prov`, `emerge -pv --update --deep @world`: the shared VDB's `p569virt-1`
+    (out of the walk) recorded `|| ( =p569prov-5.42* =...5.40* =...5.38* ~p569core-1.0 )` next to
+    `p569prov:0/5.42=`. An `||` with an arm off the provider holds nothing back, so the provider
+    goes to its newest (5.44) and the consumer is rebuilt through `~p569core-1.0`, on both
+    solvers, with no stale-binding line for it. The expected rows are the owner's decision; S0's
+    capture (`LLM/evidence/02.793/before/prov-m1.txt`) fixed them."""
+    env = _root_766(fixture_env, tmp_path, "prov")
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            "--update", "--deep", "--getbinpkg=n", "@world"]
+    run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = {m.group(2): m.group(1).replace(" ", "")
+            for m in (re.match(r"^\[ebuild([^\]]*)\] (\S+?)(?::\S+)?(?: \[.*?\])?(?: to .*)?$", l)
+                      for l in run.stdout.splitlines()) if m}
+    assert rows["dev-libs/p569prov-5.44"].endswith("U"), rows
+    assert rows["dev-libs/p569core-1.0"] == "N", rows
+    assert rows["dev-libs/p569virt-1"] == "rR", rows
+    assert "p569virt-1: its dependency" not in run.stdout, run.stdout
+    assert "stale slot-operator binding" not in run.stdout, run.stdout
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
