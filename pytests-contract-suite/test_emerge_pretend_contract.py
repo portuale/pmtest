@@ -37731,21 +37731,25 @@ def test_580_t2_built_atom_conflicts_with_the_update(emerge_binary, fixture_env)
     """#580 10b, T2: `p589bvirt-1` records the same `||` as T1 plus the built
     `dev-libs/p589bprov:0/5.42=`.
 
-    Oracle: Portage 3.0.83 `emerge -pv dev-libs/p589bpull`
-    (`t10b/captures/t2-plain-portage.txt`): 4/20, `N p589bpull-1`, one skip row,
-    `dev-libs/p589bprov:0/5.42=` required by `p589bvirt-1` (the `||` arm `=5.40*`
-    matches nothing installed and forms no pin; `tests_consumer_or_view.rs`
+    Expected (charter properties 1 and 3, PMS `sec:slot-dep`, owner Q1 (A) of 2026-11-28, #793):
+    the virtual's `||` has an arm on `p589bcore`, so it can follow the provider and holds nothing
+    back; the plan is the newest puller, the provider at 5.44, `p589bcore` and the virtual rebuilt,
+    with no skip row. Portage 3.0.83 `emerge -pv dev-libs/p589bpull`
+    (`t10b/captures/t2-plain-portage.txt`) prints 4/20, `N p589bpull-1` and one skip row
+    for `p589bprov:0/5.42=`; that is a comparison hint, not the contract, and the difference
+    leaves the installation healthy (`tests_consumer_or_view.rs`
     `t2_swap_slotop_follows_through_the_or_arm` is the unit twin)."""
     root = fixture_env["ROOT"]
     got = _run([str(emerge_binary)], ["--pretend", "dev-libs/p589bpull"], fixture_env)
     assert got.returncode == 0, got.stdout
     rows = [ln for ln in got.stdout.splitlines() if ln.startswith("[ebuild")]
-    assert rows == [f"[ebuild  N     ] dev-libs/p589bpull-1 to {root}"], got.stdout
-    assert (
-        "dev-libs/p589bprov:0/5.42= required by (dev-libs/p589bvirt-1:0/0::testrepo, "
-        f"installed in '{root}')"
-    ) in got.stdout, got.stdout
-    assert "=dev-libs/p589bprov-5.42*" not in got.stdout, got.stdout
+    assert rows == [
+        f"[ebuild     U  ] dev-libs/p589bprov-5.44 [5.42] to {root}",
+        f"[ebuild  N     ] dev-libs/p589bcore-1.0 to {root}",
+        f"[ebuild  rR    ] dev-libs/p589bvirt-1 to {root}",
+        f"[ebuild  N     ] dev-libs/p589bpull-2 to {root}",
+    ], got.stdout
+    assert "skipped due to a dependency conflict" not in got.stdout, got.stdout
 
 
 def _598_expect(fixture_env, prefix, pull_slot_ver="2"):
@@ -40125,7 +40129,9 @@ def test_698_holders_that_can_follow_an_upgrade_join_it(
     reinstalled, `p698upg` (pinned `=5.42*`; its `-2` requires `=5.44*`)
     upgrades. No skipped-update block. Portage keeps 5.42 with an `R` and a
     skipped-update block here (`LLM/portage-quirks.md`); the comparison is a
-    hint only. Same plan with both solvers."""
+    hint only. Same plan with both solvers. The shared VDB's `p569virt-1` (a recorded
+    `||` with an arm off the provider) follows too, through `p569core` (PMS `sec:slot-dep`,
+    owner Q1 (A) of 2026-11-28, #793)."""
     env = _698_root(
         fixture_env,
         tmp_path,
@@ -40141,7 +40147,9 @@ def test_698_holders_that_can_follow_an_upgrade_join_it(
         line.split(" to ")[0] for line in ok.stdout.splitlines() if line.startswith("[ebuild")
     ]
     assert sorted(r.split("] ")[1].split(" [")[0] for r in rows) == [
+        "dev-libs/p569core-1.0",
         "dev-libs/p569prov-5.44",
+        "dev-libs/p569virt-1",
         "dev-libs/p698rebuild-1",
         "dev-libs/p698reinst-1",
         "dev-libs/p698upg-2",
@@ -40308,7 +40316,9 @@ def test_727_a_plain_request_leaves_the_provider_where_it_is(
     provider is requested (the second command) or the request updates deeply (the third).
     Source: Portage 3.0.83 on the bed, `emerge -pv dev-lang/ruby`: 62 new packages, perl stays
     5.42.2 (skipped-update block), where portuale planned 111 with `perl U`; and Portage's own
-    `_want_update_pkg` (depgraph.py: `(arg_atoms or update) and not _too_deep`)."""
+    `_want_update_pkg` (depgraph.py: `(arg_atoms or update) and not _too_deep`). In the
+    updating run the shared VDB's `p569virt-1` follows the provider through `p569core`
+    (owner Q1 (A) of 2026-11-28, #793)."""
     env = _698_root(
         fixture_env,
         tmp_path,
@@ -40332,7 +40342,9 @@ def test_727_a_plain_request_leaves_the_provider_where_it_is(
     )
     assert updating.returncode == 0, (updating.stdout, updating.stderr)
     assert _727_rows(updating.stdout) == [
+        "dev-libs/p569core-1.0",
         "dev-libs/p569prov-5.44",
+        "dev-libs/p569virt-1",
         "dev-libs/p698rebuild-1",
         "dev-libs/p698reinst-1",
         "dev-libs/p698upg-2",
