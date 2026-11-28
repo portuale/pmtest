@@ -610,21 +610,16 @@ def test_764_an_unavoidable_late_tool_dependency_is_literal_legal(mrg_binary, fi
     assert found == [], found
 
 
-def test_772_a_late_need_without_a_cycle_is_reported(mrg_binary, fixture_env, tmp_path):
+def test_788_the_v3_order_is_repaired(mrg_binary, fixture_env, tmp_path):
     """Shape V3 (`w764d*`): `db -B-> dt`, `dt -R-> du`, `du -B-> db`. `dt` is build-used so its
-    runtime edge is not cuttable and the name-ordered walk puts `du` before `db`; the literal
-    checker fails `du` (BDEPEND `db` merged later) although `dt, db, du` is legal. The order is
-    still the walk's, so the plan says so, truthfully: no build path joins `du` and `db` (the
-    edge `dt -> du` is runtime), hence "no build cycle joins them". Charter 2a (literal) and 5;
-    the wording is the owner's decision Q2/Q3 of 2026-11-16, not Portage's."""
+    runtime edge is not cuttable and the name-ordered walk puts `du` before `db`, which the literal
+    checker would fail although `dt, db, du` is legal. The plan moves `db`, with the row `dt` it
+    needs to build, before `du` and prints no line (charter 2 and 2a; owner answer Q2 (A) of
+    2026-11-28). The walk's own order is still `du, dt, db` (Rust pin in `order.rs`)."""
     rows, err, found = _plan_764(mrg_binary, fixture_env, tmp_path, "dev-libs/w764db")
-    assert rows == ["w764du", "w764dt", "w764db"], rows
-    assert (
-        'plan-world: this order builds dev-libs/w764du:0 before its build dependency '
-        '"dev-libs/w764db", merged later; no build cycle joins them, so the order itself is wrong\n'
-    ) in err, err
-    assert [(f.property, f.package) for f in found] == [("build-order", "dev-libs/w764du-1")], found
-    assert "merged later" in found[0].reason and "merge it first" in found[0].reason
+    assert rows == ["w764dt", "w764db", "w764du"], rows
+    assert "before its build dependency" not in err, err
+    assert found == [], found
 
 
 # --- backlog #772: a cycle line only for a build need the produced order really breaks ------------
@@ -637,7 +632,8 @@ def test_772_a_late_need_without_a_cycle_is_reported(mrg_binary, fixture_env, tm
 
 def _plan_772(mrg_binary, fixture_env, tmp_path, world, installed):
     """stderr lines about cycles and the literal failures of `--plan-world --json --sort depend`
-    on a scratch ROOT whose world holds `world` and whose VDB holds `installed` (cpv -> SLOT)."""
+    on a scratch ROOT whose world holds `world` and whose VDB holds `installed` (cpv -> SLOT), and
+    the w772 rows in plan order."""
     root = tmp_path / "root"
     (root / "var/lib/portage").mkdir(parents=True)
     (root / "var/lib/portage/world").write_text("".join(f"{w}\n" for w in world))
@@ -654,10 +650,11 @@ def _plan_772(mrg_binary, fixture_env, tmp_path, world, installed):
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, run.stderr
     doc = hc.parse_json_output(run.stdout)
-    assert any(e["package"].startswith("w772") for e in doc["entries"]), "no w772 rows: the fixtures are missing"
+    rows = [e["package"] for e in doc["entries"] if e["package"].startswith("w772")]
+    assert rows, "no w772 rows: the fixtures are missing"
     found = [f for f in hc.check_document(doc, root / "var/db/pkg") if f.is_failure and not f.pre_existing]
     lines = [line for line in run.stderr.splitlines() if "build cycle" in line or "before its build dependency" in line]
-    return lines, found
+    return lines, found, rows
 
 
 @pytest.mark.parametrize("world, installed", [
@@ -672,7 +669,7 @@ def test_772_a_cycle_the_installed_versions_satisfy_is_not_reported(mrg_binary, 
     """A build cycle whose late edge the installed version meets (any slot the atom allows; a
     `:=` only in `BDEPEND` is no binding) breaks nothing: charter 2a asks that a build
     dependency be installed before, not that it be in this plan earlier."""
-    lines, found = _plan_772(mrg_binary, fixture_env, tmp_path, world, installed)
+    lines, found, _ = _plan_772(mrg_binary, fixture_env, tmp_path, world, installed)
     assert lines == [], lines
     assert found == [], found
 
@@ -680,26 +677,22 @@ def test_772_a_cycle_the_installed_versions_satisfy_is_not_reported(mrg_binary, 
 def test_772_an_unmet_build_cycle_names_its_real_path(mrg_binary, fixture_env, tmp_path):
     """Control, charter 2a: the same cycle with nothing installed has no legal order, and the
     line names the real build path, once."""
-    lines, _ = _plan_772(mrg_binary, fixture_env, tmp_path, ["dev-libs/w772bone", "dev-libs/w772btwo"], {})
+    lines, _, _ = _plan_772(mrg_binary, fixture_env, tmp_path, ["dev-libs/w772bone", "dev-libs/w772btwo"], {})
     assert lines == [
         'plan-world: build cycle: dev-libs/w772btwo:0 -> dev-libs/w772bone:0 -> dev-libs/w772btwo:0; '
         'this order builds dev-libs/w772btwo:0 before its build dependency "dev-libs/w772bone", merged later '
         '(disable a USE flag on one of these packages to break the cycle)'], lines
 
 
-def test_772_a_moved_binding_is_still_a_need(mrg_binary, fixture_env, tmp_path):
-    """PMS `dependencies.tex:348-350`: the `=` binding of a `DEPEND` dependency is to the installed
-    sub-slot; a plan that replaces the provider with another sub-slot later leaves the binding
-    stale, although an installed version "meets" the atom."""
-    lines, found = _plan_772(mrg_binary, fixture_env, tmp_path, ["dev-libs/w772duser", "dev-libs/w772dprov"],
-                             {"dev-libs/w772duser-1": "0", "dev-libs/w772dprov-1": "0/1"})
-    assert lines == [
-        'plan-world: build cycle: dev-libs/w772duser:0 -> dev-libs/w772dprov:0 -> dev-libs/w772duser:0; '
-        'this order builds dev-libs/w772duser:0 before its build dependency "dev-libs/w772dprov:=", merged later; '
-        'the installed dev-libs/w772dprov-1 meets it, but this plan replaces it with sub-slot 2, so '
-        "dev-libs/w772duser:0's binding would go stale "
-        '(disable a USE flag on one of these packages to break the cycle)'], lines
-    assert found == [], found  # the literal checker cannot see a moved `:=` binding
+def test_788_a_moved_binding_need_is_avoided_by_building_the_provider_first(mrg_binary, fixture_env, tmp_path):
+    """PMS `dependencies.tex:348-350`; owner answer Q1 (A) of 2026-11-28: building `w772dprov` first
+    is legal (its BDEPEND on `w772duser` is met by the installed `w772duser-1`), so the plan takes
+    that order and prints no line. Before the repair the plan printed the late-need line."""
+    lines, found, rows = _plan_772(mrg_binary, fixture_env, tmp_path, ["dev-libs/w772duser", "dev-libs/w772dprov"],
+                                   {"dev-libs/w772duser-1": "0", "dev-libs/w772dprov-1": "0/1"})
+    assert lines == [], lines
+    assert found == [], found
+    assert rows.index("w772dprov") < rows.index("w772duser"), rows
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
