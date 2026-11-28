@@ -37735,7 +37735,7 @@ def test_580_t2_built_atom_conflicts_with_the_update(emerge_binary, fixture_env)
     (`t10b/captures/t2-plain-portage.txt`): 4/20, `N p589bpull-1`, one skip row,
     `dev-libs/p589bprov:0/5.42=` required by `p589bvirt-1` (the `||` arm `=5.40*`
     matches nothing installed and forms no pin; `tests_consumer_or_view.rs`
-    `t2_swap_slotop_matches_portage` is the unit twin)."""
+    `t2_swap_slotop_follows_through_the_or_arm` is the unit twin)."""
     root = fixture_env["ROOT"]
     got = _run([str(emerge_binary)], ["--pretend", "dev-libs/p589bpull"], fixture_env)
     assert got.returncode == 0, got.stdout
@@ -40590,84 +40590,107 @@ def test_716_pubgrub_json_carries_what_a_plan_checker_needs(emerge_binary, fixtu
     assert docs["pubgrub"]["use"] == ["added", "keep"], docs["pubgrub"]
 
 
-def test_761_a_stale_binding_the_plan_cannot_repair_is_named(emerge_binary, fixture_env):
-    """Backlog #761, charter property 5 ("every error names the cause and says at least one
-    thing the user can do"). The plan upgrades `dev-libs/p569prov` to 5.44 while the installed,
-    unreached `dev-libs/p569virt-1` records `|| ( =dev-libs/p569prov-5.42* =...5.40* =...5.38*
-    ~dev-libs/p569core-1.0 )` next to its built `:0/5.42=`: the resolver reads that `||`
-    installed-first, so the rebuild that would repair the binding is refused, and the run used
-    to say nothing. Expected: a NOTE naming the consumer, the first recorded atom, the provider
-    version and what to do. The fast `--plan-world` does not refuse this consumer: it reads the
-    `||` best-visible first and rebuilds it (pinned difference, residue #793, see
-    `_VIRT_DIFF_768` in `test_plan_world.py`); for a consumer without a `||` it names the same
-    refusal (#778 pins a masked-only one). rc stays 0, `--quiet` hides it, and `--json` carries
-    it as `stale-bindings` only when there is one."""
-    got = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/p569prov"], fixture_env)
-    assert got.returncode == 0, (got.stdout, got.stderr)
-    assert got.stdout.splitlines()[-5:] == [
-        "NOTE: One or more installed packages keep a stale slot-operator binding that was not rebuilt:",
-        "",
-        "  dev-libs/p569virt-1: its dependency =dev-libs/p569prov-5.42* is not satisfied by dev-libs/p569prov-5.44",
-        "",
-        "  Rebuild them once a visible version accepts the new provider, or unmerge them if they are unused.",
-    ], got.stdout
-    quiet = _run([str(emerge_binary)], ["--pretend", "--quiet", "--update", "dev-libs/p569prov"], fixture_env)
-    assert "stale slot-operator binding" not in quiet.stdout, quiet.stdout
-    doc = json.loads(
-        _run([str(emerge_binary)], ["--pretend", "--json", "--update", "dev-libs/p569prov"], fixture_env).stdout
-    )
-    assert doc["stale-bindings"] == [
-        {
-            "consumer": "dev-libs/p569virt-1",
-            "atom": "=dev-libs/p569prov-5.42*",
-            "provider": "dev-libs/p569prov-5.44",
-        }
-    ], doc
-    plain = json.loads(_run([str(emerge_binary)], ["--pretend", "--json", "dev-libs/newpkg"], fixture_env).stdout)
-    assert "stale-bindings" not in plain, plain
-
-
 _STALE_NOTE_765 = [
     "NOTE: One or more installed packages keep a stale slot-operator binding that was not rebuilt:",
     "",
-    "  dev-libs/p569virt-1: its dependency =dev-libs/p569prov-5.42* is not satisfied by dev-libs/p569prov-5.44",
+    "  dev-libs/p698reinst-1: its dependency =dev-libs/p569prov-5.42* is not satisfied by dev-libs/p569prov-5.44",
     "",
     "  Rebuild them once a visible version accepts the new provider, or unmerge them if they are unused.",
 ]
 
 
-@pytest.mark.parametrize("solver", ["", "--solver=pubgrub"])
-def test_765_both_solvers_name_a_stale_binding_the_plan_cannot_repair(
-    emerge_binary, fixture_env, solver
-):
-    """Backlog #765, charter property 5 ("every error names the cause and says at least one
-    thing the user can do"). The #761 shape (`dev-libs/p569prov` moves to 5.44 while the installed
-    `dev-libs/p569virt-1` records `|| ( =dev-libs/p569prov-5.42* ... )`) printed the NOTE only with the
-    default solver: the `--solver=pubgrub` bridge ran the same scan and dropped its refusals.
-    Expected text: the #761 pin (`test_761_*`), identical for both solvers. rc stays 0,
-    `--quiet` hides it, `--json` carries `stale-bindings` only when there is one. The pubgrub
-    parameter proves it reached the bridge (`PORTUALE_PG_TRACE=1` writes `pg-*` trace lines
-    there and none with the default solver)."""
-    args = [a for a in (solver, "--pretend") if a]
-    env = dict(fixture_env, PORTUALE_PG_TRACE="1")
-    got = _run([str(emerge_binary)], [*args, "--update", "dev-libs/p569prov"], env)
+def _pinned_consumer_root_761(fixture_env, tmp_path):
+    """The shared VDB plus an installed `dev-libs/p698reinst-1` that recorded the plain pin
+    `=dev-libs/p569prov-5.42*` next to `dev-libs/p569prov:0/5.42=`: a consumer no plan can
+    rebuild against `p569prov-5.44` (no `||` arm to meet it through). The updates record is
+    seeded so `--pretend` applies no global update to the copy."""
+    root = tmp_path / "root"
+    shutil.copytree(fixture_env["ROOT"] + "/var", root / "var", symlinks=True,
+                    ignore=fixtures_copytree_ignore())
+    seed_updates_record(root)
+    entry = root / "var/db/pkg/dev-libs/p698reinst-1"
+    entry.mkdir(parents=True)
+    for key, text in (("CATEGORY", "dev-libs"), ("EAPI", "8"), ("SLOT", "0"), ("repository", "testrepo"),
+                      ("RDEPEND", "=dev-libs/p569prov-5.42* dev-libs/p569prov:0/5.42=")):
+        (entry / key).write_text(text + "\n")
+    return dict(fixture_env, ROOT=str(root), PORTAGE_RUNNING_ROOT=str(root))
+
+
+def _note_lines_761(text):
+    """The stale-binding NOTE block of a plan's stdout, from its header to its last line."""
+    lines = text.splitlines()
+    first = next((i for i, l in enumerate(lines) if l.startswith("NOTE: One or more installed packages keep a stale")), None)
+    return [] if first is None else lines[first:first + len(_STALE_NOTE_765)]
+
+
+def test_761_a_stale_binding_the_plan_cannot_repair_is_named(emerge_binary, fixture_env, tmp_path):
+    """Backlog #761, charter property 5 ("every error names the cause and says at least one
+    thing the user can do"). The plan upgrades `dev-libs/p569prov` to 5.44 while the installed,
+    unreached `dev-libs/p698reinst-1` recorded the plain pin `=dev-libs/p569prov-5.42*` next to
+    its built `:0/5.42=`: no `||` arm lets it follow, so the rebuild that would repair the
+    binding is refused, and the run used to say nothing. Expected: a NOTE naming the consumer,
+    the first recorded atom, the provider version and what to do. rc stays 0, `--quiet` hides
+    it, and `--json` carries it as `stale-bindings` only when there is one. Since #793 (owner
+    Q1 (A), 2026-11-28) the witness is this scratch ROOT, not the shared VDB's `p569virt-1`:
+    its recorded `||` has an arm off the provider, so it is rebuilt and named nowhere (the
+    shared ROOT is checked at the end). The expected NOTE text is S0's capture on this root
+    (`LLM/evidence/02.793/before/witness-before.txt`)."""
+    env = _pinned_consumer_root_761(fixture_env, tmp_path)
+    got = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/p569prov"], env)
     assert got.returncode == 0, (got.stdout, got.stderr)
-    assert bool(got.stderr.count("pg-")) == bool(solver), got.stderr[:300]
-    assert got.stdout.splitlines()[-5:] == _STALE_NOTE_765, got.stdout
-    quiet = _run([str(emerge_binary)], [*args, "--quiet", "--update", "dev-libs/p569prov"], fixture_env)
+    assert _note_lines_761(got.stdout) == _STALE_NOTE_765, got.stdout
+    quiet = _run([str(emerge_binary)], ["--pretend", "--quiet", "--update", "dev-libs/p569prov"], env)
     assert "stale slot-operator binding" not in quiet.stdout, quiet.stdout
     doc = json.loads(
-        _run([str(emerge_binary)], [*args, "--json", "--update", "dev-libs/p569prov"], fixture_env).stdout
+        _run([str(emerge_binary)], ["--pretend", "--json", "--update", "dev-libs/p569prov"], env).stdout
     )
     assert doc["stale-bindings"] == [
         {
-            "consumer": "dev-libs/p569virt-1",
+            "consumer": "dev-libs/p698reinst-1",
             "atom": "=dev-libs/p569prov-5.42*",
             "provider": "dev-libs/p569prov-5.44",
         }
     ], doc
-    plain = json.loads(_run([str(emerge_binary)], [*args, "--json", "dev-libs/newpkg"], fixture_env).stdout)
+    plain = json.loads(_run([str(emerge_binary)], ["--pretend", "--json", "dev-libs/newpkg"], env).stdout)
     assert "stale-bindings" not in plain, plain
+    shared = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/p569prov"], fixture_env)
+    assert "p569virt-1: its dependency" not in shared.stdout, shared.stdout
+
+
+@pytest.mark.parametrize("solver", ["", "--solver=pubgrub"])
+def test_765_both_solvers_name_a_stale_binding_the_plan_cannot_repair(
+    emerge_binary, fixture_env, tmp_path, solver
+):
+    """Backlog #765, charter property 5 ("every error names the cause and says at least one
+    thing the user can do"). The #761 shape (`dev-libs/p569prov` moves to 5.44 while the installed
+    `dev-libs/p698reinst-1` recorded the plain pin `=dev-libs/p569prov-5.42*`) printed the NOTE
+    only with the default solver: the `--solver=pubgrub` bridge ran the same scan and dropped
+    its refusals. Expected text: the #761 pin (`test_761_*`, same scratch ROOT), identical for
+    both solvers. rc stays 0, `--quiet` hides it, `--json` carries `stale-bindings` only when
+    there is one. The pubgrub parameter proves it reached the bridge (`PORTUALE_PG_TRACE=1`
+    writes `pg-*` trace lines there and none with the default solver)."""
+    env = _pinned_consumer_root_761(fixture_env, tmp_path)
+    args = [a for a in (solver, "--pretend") if a]
+    got = _run([str(emerge_binary)], [*args, "--update", "dev-libs/p569prov"], dict(env, PORTUALE_PG_TRACE="1"))
+    assert got.returncode == 0, (got.stdout, got.stderr)
+    assert bool(got.stderr.count("pg-")) == bool(solver), got.stderr[:300]
+    assert _note_lines_761(got.stdout) == _STALE_NOTE_765, got.stdout
+    quiet = _run([str(emerge_binary)], [*args, "--quiet", "--update", "dev-libs/p569prov"], env)
+    assert "stale slot-operator binding" not in quiet.stdout, quiet.stdout
+    doc = json.loads(
+        _run([str(emerge_binary)], [*args, "--json", "--update", "dev-libs/p569prov"], env).stdout
+    )
+    assert doc["stale-bindings"] == [
+        {
+            "consumer": "dev-libs/p698reinst-1",
+            "atom": "=dev-libs/p569prov-5.42*",
+            "provider": "dev-libs/p569prov-5.44",
+        }
+    ], doc
+    plain = json.loads(_run([str(emerge_binary)], [*args, "--json", "dev-libs/newpkg"], env).stdout)
+    assert "stale-bindings" not in plain, plain
+    shared = _run([str(emerge_binary)], [*args, "--update", "dev-libs/p569prov"], fixture_env)
+    assert "p569virt-1: its dependency" not in shared.stdout, shared.stdout
 
 
 def test_794_depclean_keeps_what_only_the_profile_set_reaches(
