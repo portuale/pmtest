@@ -475,6 +475,44 @@ def test_777_a_provider_the_plan_moves_is_not_named_as_held(mrg_binary, fixture_
     assert "stays at" not in run.stderr, run.stderr
 
 
+def test_827_a_consumer_with_no_route_holds_the_provider_without_a_rebuild(mrg_binary, fixture_env, tmp_path):
+    """Backlog #827, charter properties 1, 3 and 5. Root `a10pin`, `mrg --plan-world --sort depend`:
+    the installed `p573virt-1`, outside the world, recorded its tree's pin `=dev-libs/p569prov-5.42*`
+    and no version of it accepts 5.44, so the plan keeps `p569prov` at 5.42 and leaves `p573virt`
+    alone: no `U p569prov`, no `R p573virt` (its binding is not stale), and the header names the hold
+    instead of a stale binding. The health checker then finds no new failure on the `-v --json`
+    plan. Before: `U p569prov-5.44` with `p573virt-1` left unmet
+    (`LLM/evidence/02.827/before/a10pin.health.txt`)."""
+    env = _root_766(fixture_env, tmp_path, "a10pin")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569prov" not in run.stdout and "p573virt" not in run.stdout, run.stdout
+    assert ("plan-world: dev-libs/p569prov:0 stays at 5.42, not 5.44: =dev-libs/p569prov-5.42* "
+            "required by dev-libs/p573virt-1, which the plan keeps") in run.stderr, run.stderr
+    assert "stale slot-operator binding" not in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend", "-v"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert js.returncode == 0, (js.stdout, js.stderr)
+    doc = hc.parse_json_output(js.stdout)
+    found = [f for f in hc.check_document(doc, tmp_path / "root/var/db/pkg") if f.is_failure and not f.pre_existing]
+    assert not found, found
+
+
+def test_827_a_provider_the_plan_requires_is_upgraded_and_the_consumer_named(mrg_binary, fixture_env, tmp_path):
+    """Backlog #827, charter property 1. Root `pull`: the world's `p569pull-2` requires
+    `p569prov-5.44`, so the plan installs both and the out-of-walk `p573virt`, which no version
+    can take to 5.44, stays named as a stale binding (not held: nothing keeps the provider)."""
+    env = _root_766(fixture_env, tmp_path, "pull")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "[ebuild  N     ] dev-libs/p569pull-2:0" in run.stdout, run.stdout
+    assert "[ebuild     U  ] dev-libs/p569prov-5.44:0 [5.42]" in run.stdout, run.stdout
+    assert "stays at" not in run.stderr, run.stderr
+    assert "dev-libs/p573virt (=dev-libs/p569prov-5.42* not satisfied by dev-libs/p569prov-5.44)" in run.stderr, run.stderr
+
+
 @pytest.mark.parametrize("solver", _SOLVERS_766)
 def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_binary, fixture_env, tmp_path, solver):
     """Backlog #791 (option B of #773's Q1), PMS `sec:slot-dep` and charter properties 1 and 5.
