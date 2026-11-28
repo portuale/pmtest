@@ -517,3 +517,18 @@
     flag pair on one cell; it hides a missing `r` on a row whose package is rebuilt on both
     sides, and nothing else.
   owner: charter
+
+- id: l0-perl-r-column-819
+  layer: l0
+  categories: [flags]
+  slugs: ["MULTI_deep-update-world"]
+  match: "dev-lang/perl: real flags [r U] vs portuale [U]"
+  reason: >
+    #819, #810. Both sides upgrade dev-lang/perl 5.42.2 -> 5.44.0 and both print the
+    "causes rebuilds for" block. Portage adds the `r` column because its backtrack filed
+    perl through `_slot_operator_update_backtrack` (depgraph.py:2459); the same upgrade
+    without that conflict prints a plain `U` in Portage too. Portuale marks `r` only for a
+    reinstall of the same version (commit 79439d30), so the mark means the same in every
+    plan (charter property 5). Masking tradeoff: exact flag pair on one cell; it hides a
+    missing `r` on a row that is also an upgrade, and nothing else.
+  owner: charter
