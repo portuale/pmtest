@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: a plain dependency on a slot that is not installed (backlog #830)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/w787p:2
+SLOT=0
+_md5_=b7496174394468e6bb6503011fc1fa19

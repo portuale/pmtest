@@ -904,3 +904,43 @@ def test_787_the_installed_slot_still_gets_its_newest_visible_version(mrg_binary
     assert doc is not None, run.stdout
     rows = [(e["slot"], e["version"], e["outcome"]) for e in doc["entries"] if e["package"] == "w787p"]
     assert rows == [("1", "1.1", "upgrade")], rows
+
+
+def _slot_rows_830(mrg_binary, fixture_env, tmp_path, world_atom, mode):
+    """The `w787p` rows of `mrg --plan-world<mode>` for a root where only slot 1 of `w787p` is
+    installed and `world_atom` plus `w787p:1` are added to the world file (a slot nothing reaches
+    gets no row, so slot 1 is named to make it a reached slot)."""
+    root = tmp_path / "root"
+    shutil.copytree(fixture_env["ROOT"] + "/var", root / "var", symlinks=True,
+                    ignore=fixtures_copytree_ignore())
+    wfile = root / "var/lib/portage/world"
+    wfile.write_text(wfile.read_text() + world_atom + "\ndev-libs/w787p:1\n")
+    seed_updates_record(root)
+    entry = root / "var/db/pkg/dev-libs/w787p-1"
+    entry.mkdir(parents=True)
+    for key, text in (("CATEGORY", "dev-libs"), ("EAPI", "8"), ("SLOT", "1"),
+                      ("repository", "testrepo"), ("RDEPEND", "")):
+        (entry / key).write_text(text + "\n")
+    env = dict(fixture_env, ROOT=str(root), PORTAGE_RUNNING_ROOT=str(root))
+    run = subprocess.run([str(mrg_binary), "--plan-world" + mode, "--json", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, run.stderr
+    doc = hc.parse_json_output(run.stdout)
+    assert doc is not None, run.stdout
+    return [(e["slot"], e["version"], e["outcome"]) for e in doc["entries"] if e["package"] == "w787p"]
+
+
+@pytest.mark.parametrize("mode", ["", "=emptytree"])
+@pytest.mark.parametrize("world_atom", ["dev-libs/w787p:2", "dev-libs/w830plain"],
+                         ids=["asked-in-world", "plain-dependency"])
+def test_830_a_new_slot_is_proposed_when_asked_or_plainly_needed(
+    mrg_binary, fixture_env, tmp_path, world_atom, mode
+):
+    """Backlog #830, charter property 3 (a slot the user asked for, or that a plain dependency
+    needs, is proposed): only slot 1 of `w787p` is installed, the world names `w787p:2` or
+    `w830plain` (plain `RDEPEND="dev-libs/w787p:2"`, no `||`). The plan adds slot 2 at its
+    newest version and still upgrades slot 1 to `1.1` (property 2, the #787 rule). The `||`
+    choice of #787 does not reach either shape."""
+    rows = _slot_rows_830(mrg_binary, fixture_env, tmp_path, world_atom, mode)
+    assert ("2", "2", "new") in rows, rows
+    assert ("1", "1.1", "upgrade") in rows, rows
