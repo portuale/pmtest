@@ -1,0 +1,6 @@
+DESCRIPTION=fixture package: #826 only version needs the new provider (no older version can keep the provider where it is)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND==dev-libs/p569prov-5.44*
+SLOT=0
+_md5_=f8770b173f088d7821b843cc5b2614d0

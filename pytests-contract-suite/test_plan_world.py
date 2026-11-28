@@ -167,6 +167,20 @@ _ROOTS_766 = {
     "a808": (["dev-libs/p569prov"], [("dev-libs/p808virt-1", _BIND_766, "")]),
     # #809: the accepting `||` arm names a package that does not exist.
     "a809": (["dev-libs/p569prov"], [("dev-libs/p809virt-1", _BIND_766, "")]),
+    # #826: `r698`'s world and holders plus the out-of-walk consumer that cannot follow the provider.
+    "a826mix": (
+        ["dev-libs/p698rebuild", "dev-libs/p698reinst", "dev-libs/p698upg"],
+        [("dev-libs/p698rebuild-1", _BIND_766, ""), ("dev-libs/p698reinst-1", _PIN_766, ""),
+         ("dev-libs/p698upg-1", _PIN_766, ""), ("dev-libs/p573virt-1", _PIN_766, "")],
+    ),
+    # #826: only `p698reinst` is in the world; `p698upg-1` and `p573virt-1` are out of the walk.
+    "upgw": (
+        ["dev-libs/p698reinst"],
+        [("dev-libs/p698reinst-1", _PIN_766, ""), ("dev-libs/p698upg-1", _PIN_766, ""),
+         ("dev-libs/p573virt-1", _PIN_766, "")],
+    ),
+    # #826: a world package whose only version needs the new provider, and the consumer that cannot follow.
+    "a826only": (["dev-libs/p826only"], [("dev-libs/p573virt-1", _PIN_766, "")]),
     # #774: the only version of the holder that accepts the new provider is keyword-masked.
     "w774": (["dev-libs/p569prov", "dev-libs/p774mask"], [("dev-libs/p774mask-1", _PIN_766, "")]),
     # #775: installed 1 accepts the new provider; the newest visible version, 2, still pins the old one.
@@ -304,6 +318,13 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(root)
     fast, res = _view_766(fast_doc, bound, False), _view_766(res_doc, bound, True)
+    if name == "pull" and not solver:
+        # #826, owner decision 2026-11-28 (the end state must be consistent): the default solver
+        # holds the provider and plans the older `p569pull-1`, so it names no stale consumer and
+        # rebuilds none; the fast plan still upgrades (reversal filed as a backlog entry).
+        assert res == (set(), set()), res
+        assert not any(e["package"] == "p569prov" and e.get("outcome") == "upgrade" for e in res_doc["entries"])
+        return
     assert _differences_766(fast, res) == {}
     extra = {_VIRT_766} if virt else set()
     if isinstance(rows, str):  # no visible ebuild: the fast plan says so (null provider), the resolver names the provider
@@ -385,6 +406,12 @@ def test_770_both_solvers_rebuild_the_walked_installed_virtual(emerge_binary, fi
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert bool(re.search(r"^pg-", run.stderr, re.M)) == bool(solver), run.stderr[:300]
     rows = [line for line in run.stdout.splitlines() if line.startswith("[ebuild")]
+    if not solver:
+        # #826, owner decision 2026-11-28 (the end state must be consistent): the default solver
+        # keeps the provider at 5.42 for the out-of-walk `p573virt-1` and plans `p569pull-1`.
+        assert any(re.match(r"\[ebuild  N     \] dev-libs/p569pull-1\b", line) for line in rows), rows
+        assert not any("p569prov-5.44" in line or "p569virt" in line for line in rows), rows
+        return
     assert any(re.match(r"\[ebuild  rR    \] dev-libs/p569virt-1\b", line) for line in rows), rows
     out = run.stdout
     assert "causes rebuilds for:" in out, out
@@ -535,11 +562,7 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
         assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
 
 
-_SOLVERS_823 = [
-    pytest.param("", id="default", marks=pytest.mark.xfail(
-        strict=True, reason="#826: the default solver does not protect an out-of-walk recorded pin yet")),
-    pytest.param("pubgrub", id="pubgrub"),
-]
+_SOLVERS_823 = _SOLVERS_766
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_823)
@@ -549,7 +572,7 @@ def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary,
     (its tree ebuild's own text) and nothing requires `p569prov-5.44`. Upgrading the provider would
     leave its runtime dependency unmet, so the plan keeps `p569prov` at 5.42 and names the consumer,
     as on root `a10` (`test_791_*`; owner Q1 (A) of `LLM/02.823-out-of-walk-pin-holder.opus.md`).
-    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver is #826."""
+    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver joined in #826."""
     env = _root_766(fixture_env, tmp_path, "a10pin")
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep", "--getbinpkg=n", "@world"]
@@ -561,6 +584,87 @@ def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary,
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
     else:
         assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
+
+
+def _rows_826(stdout):
+    return "".join(l for l in stdout.splitlines() if l.startswith("[ebuild"))
+
+
+def _run_826(emerge_binary, fixture_env, tmp_path, solver, root, *args):
+    env = _root_766(fixture_env, tmp_path, root)
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            "--update", "--deep", "--getbinpkg=n", *args]
+    return subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_826_a_route_less_consumer_keeps_the_provider_and_the_holders_out(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #826, charter property "Dependencies hold" and owner rule 2026-11-28 (a package that
+    stays installed is never left unmet; no request atom lifts the hold). Root `a826mix`,
+    `emerge -pv -uD dev-libs/p569prov`: the out-of-walk `p573virt-1` recorded `=p569prov-5.42*` and
+    no visible version accepts 5.44, so the provider stays at 5.42 and the holders with a route
+    (`p698*`) do not co-upgrade, on both solvers. Expected rows come from the root, not from Portage."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826mix", "dev-libs/p569prov")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _rows_826(run.stdout)
+    assert "p569prov-5.44" not in rows and "p698" not in rows, run.stdout
+    assert "dev-libs/p573virt-1" in run.stdout, run.stdout
+
+
+def test_826_a_package_the_user_asks_for_does_not_move_the_provider(emerge_binary, fixture_env, tmp_path):
+    """Backlog #826, owner rule 2026-11-28: end state consistent. Root `a826mix`, default solver,
+    `emerge -pv -uD @world`: `p698upg-2` needs 5.44, but moving the provider would leave
+    `p573virt-1` unmet, so `p698upg` stays at 1 and the provider at 5.42; the skip WARNING names the
+    consumer. (`--solver=pubgrub` and the fast plan still upgrade here: backlog entries filed with #826.)"""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, "", "a826mix", "@world")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _rows_826(run.stdout)
+    assert "p569prov-5.44" not in rows and "p698upg-2" not in rows, run.stdout
+    assert "dev-libs/p573virt-1" in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_826_both_solvers_keep_the_provider_for_consumers_outside_the_walk(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #826, owner rule 2026-11-28. Root `upgw`, `-uDN @world`: `p573virt-1` and
+    `p698upg-1` are out of the walk and both record `=p569prov-5.42*`; the plan keeps the provider
+    on both solvers (before: the default solver upgraded it and left both unmet)."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "upgw", "--newuse", "@world")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569prov-5.44" not in _rows_826(run.stdout), run.stdout
+
+
+def test_826_the_default_solver_installs_the_older_version_that_keeps_the_provider(emerge_binary, fixture_env, tmp_path):
+    """Backlog #826, owner decision 2026-11-28: the end state must be consistent. Root `pull`,
+    default solver, `-uD @world`: `p569pull-2` needs 5.44 and `p573virt-1` (out of the walk) cannot
+    follow, so the plan installs `p569pull-1` and keeps `p569prov` at 5.42. Not the newest
+    `p569pull`, and not an inconsistent plan."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, "", "pull", "@world")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _rows_826(run.stdout)
+    assert "p569pull-1" in rows and "p569pull-2" not in rows and "p569prov-5.44" not in rows, run.stdout
+    assert "dev-libs/p573virt-1" in run.stdout, run.stdout
+
+
+def test_826_a_package_with_no_consistent_version_is_refused(emerge_binary, fixture_env, tmp_path):
+    """Backlog #826, owner decision 2026-11-28: when no version of a world package accepts the
+    provider staying put, the plan refuses and names consumer and provider; it never ends with an
+    unmet dependency. Root `a826only`, default solver, `-uD @world`; `p826only-1` needs 5.44."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, "", "a826only", "@world")
+    assert run.returncode == 1, (run.stdout, run.stderr)
+    text = run.stdout + run.stderr
+    assert "dev-libs/p573virt-1" in text and "dev-libs/p569prov" in text and "dev-libs/p826only" in text, text
+    assert "Unmerge dev-libs/p573virt-1" in text, text
+
+
+def test_826_a_request_for_the_new_version_ends_in_a_conflict_not_an_unmet_dependency(emerge_binary, fixture_env, tmp_path):
+    """Backlog #826, owner Q1 2026-11-28: no request atom lifts the hold. Root `a10pin`, default
+    solver, `emerge -pv =dev-libs/p569prov-5.44`: the request cannot be met, and the answer is the
+    slot-conflict abort (exit 1), not an upgrade that leaves `p573virt-1` unmet."""
+    env = _root_766(fixture_env, tmp_path, "a10pin")
+    run = subprocess.run([str(emerge_binary), "--pretend", "--getbinpkg=n", "=dev-libs/p569prov-5.44"],
+                         capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 1, (run.stdout, run.stderr)
+    assert "p573virt-1" in run.stdout + run.stderr, run.stdout
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -659,6 +763,12 @@ def test_811_a_scanned_rebuild_under_a_deep_bound_gets_its_dependencies(emerge_b
     rows = {m.group(2): m.group(1).replace(" ", "")
             for m in (re.match(r"^\[ebuild([^\]]*)\] (\S+?)(?::\S+)?(?: \[.*?\])?(?: to .*)?$", l)
                       for l in run.stdout.splitlines()) if m}
+    if not solver:
+        # #826, owner decision 2026-11-28 (the end state must be consistent): the default solver
+        # keeps the provider for the out-of-walk `p573virt-1`, so no rebuild is needed.
+        assert "dev-libs/p569virt-1" not in rows and "dev-libs/p569prov-5.44" not in rows, rows
+        assert rows["dev-libs/p569pull-1"] == "N", rows
+        return
     assert rows["dev-libs/p569core-1.0"] == "N", rows
     assert rows["dev-libs/p569virt-1"] == "rR", rows
 
