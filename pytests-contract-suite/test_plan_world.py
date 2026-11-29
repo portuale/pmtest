@@ -429,8 +429,9 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
     The default solver half is unchanged. SUPERSEDED for pubgrub by the owner rule of 2026-11-28
     (the end state of a plan must be consistent): the out-of-walk `p573virt-1` cannot follow 5.44,
     so pubgrub holds the provider and plans `p569pull-1` again, with the true note (#840). The
-    default solver still upgrades under a plain `--update` (no `--deep`), which the same rule
-    forbids: filed as a backlog entry."""
+    default solver joined at every depth in #842: the hold is a health guard, so a plain `--update`
+    (no `--deep`) plans `p569pull-1` too. Owner rule 2026-11-28: the end state of a plan must be
+    consistent, no installed package left with an unmet runtime dependency, whatever the user asked."""
     env = _root_766(fixture_env, tmp_path, "pull")
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--getbinpkg=n", "@world"]
@@ -439,19 +440,14 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
     rows = [re.sub(r"^\[ebuild([^\]]*)\] (\S+?)(:\S+)?( \[.*?\])?( to .*)?$",
                    lambda m: m.group(1).replace(" ", "") + " " + m.group(2), line)
             for line in run.stdout.splitlines() if line.startswith("[ebuild")]
+    assert any(r.endswith("p569pull-1") and r.split(" ")[0] == "N" for r in rows), rows
+    assert not any("p569prov" in r or "p569virt" in r or "p569pull-2" in r for r in rows), rows
     if solver:
-        assert any(r.endswith("p569pull-1") and r.split(" ")[0] == "N" for r in rows), rows
-        assert not any("p569prov" in r or "p569virt" in r or "p569pull-2" in r for r in rows), rows
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
         assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
-        return
-    kinds = {r.split(" ")[-1].rsplit("-", 1)[0]: r.split(" ")[0] for r in rows}
-    assert kinds["dev-libs/p569prov"].endswith("U"), rows
-    assert kinds["dev-libs/p569core"] == "N", rows
-    assert kinds["dev-libs/p569pull"] == "N" and any(r.endswith("p569pull-2") for r in rows), rows
-    assert any(r.endswith("p569virt-1") and r.split(" ")[0].endswith("R") for r in rows), rows
-    assert "No visible version" not in run.stdout, run.stdout
-    assert "dev-libs/p573virt-1: its dependency =dev-libs/p569prov-5.42* is not satisfied" in run.stdout, run.stdout
+    else:
+        assert "=dev-libs/p569prov-5.42* required by (dev-libs/p573virt-1" in run.stdout, run.stdout
+        assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
 
 
 _A10_PIN_773 = ("dev-libs/p573virt", "=dev-libs/p569prov-5.42*", _NEW_766)
@@ -680,6 +676,41 @@ def test_826_a_request_for_the_new_version_ends_in_a_conflict_not_an_unmet_depen
                          capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 1, (run.stdout, run.stderr)
     assert "p573virt-1" in run.stdout + run.stderr, run.stdout
+
+
+@pytest.mark.parametrize("args,root", [
+    pytest.param(("--update", "--deep", "--backtrack=0"), "a10pin", id="a10pin-uD-backtrack0"),
+    pytest.param(("--update", "--backtrack=0"), "a10pin", id="a10pin-u-backtrack0"),
+    pytest.param(("--update",), "pull", id="pull-u"),
+    pytest.param(("--update", "--deep"), "pull", id="pull-uD"),
+])
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_842_the_hold_runs_at_every_depth_and_with_backtrack_zero(emerge_binary, fixture_env, tmp_path, solver, args, root):
+    """Backlog #842 and #839, owner rule 2026-11-28: the end state of a plan must be consistent, no
+    installed package left with an unmet runtime dependency, whatever the user asked. The hold of
+    #826 is a health guard, not a backtrack, so it runs under a plain `--update` (root `pull`), with
+    `--deep`, and with `--backtrack=0` (root `a10pin`): `p569prov` stays at 5.42 for the out-of-walk
+    `p573virt-1`, and `health_checker.py --vdb` finds no new unmet dependency in the `--json` plan.
+    Before: the default solver upgraded the provider on `pull` without `--deep` and on `a10pin` at
+    backtrack 0 (`LLM/evidence/02.842/before/`)."""
+    env = _root_766(fixture_env, tmp_path, root)
+    def go(*extra):
+        return subprocess.run([str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend",
+                               "--getbinpkg=n", *extra, *args, "@world"],
+                              capture_output=True, text=True, check=False, env=env)
+
+    run = go("--verbose")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _rows_826(run.stdout)
+    assert "p569prov-5.44" not in rows and "p569pull-2" not in rows, run.stdout
+    assert ("p569pull-1" in rows) == (root == "pull"), run.stdout
+    assert "p573virt-1" in run.stdout, run.stdout
+    assert "stale slot-operator binding" not in run.stdout, run.stdout
+    js = go("--verbose", "--json")
+    assert js.returncode == 0, (js.stdout, js.stderr)
+    doc = hc.parse_json_output(js.stdout)
+    found = [f for f in hc.check_document(doc, tmp_path / "root/var/db/pkg") if f.is_failure and not f.pre_existing]
+    assert not found, found
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
