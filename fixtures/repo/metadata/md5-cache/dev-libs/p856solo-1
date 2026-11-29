@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #856 blocker owner with one version, blocks p856kept
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!dev-libs/p856kept
+SLOT=0
+_md5_=ad36c5eaf8291cff5430df9995bc3afe

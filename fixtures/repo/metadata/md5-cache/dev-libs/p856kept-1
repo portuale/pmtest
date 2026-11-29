@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #856 package the world keeps
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=9dd189c0e93b3f8860985071453c89bb

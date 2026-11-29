@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #856 blocker owner, old version without the blocker
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=9536c4d5546394bd8f0dd4a4806afd45

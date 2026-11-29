@@ -230,6 +230,14 @@ _ROOTS_766 = {
              [("dev-libs/p850tgt-1", "", ""), ("dev-libs/p850inst-1", "!>=dev-libs/p850tgt-2", "")]),
     "i850r": (["dev-libs/p850tgt"],
               [("dev-libs/p850tgt-1", "", ""), ("dev-libs/p850inst-1", "!>=dev-libs/p850tgt-2", "")]),
+    # #855: the world keeps an installed holder that blocks the only version of a world package.
+    "h855": (["dev-libs/p855only", "dev-libs/p855hold"], [("dev-libs/p855hold-1", "!dev-libs/p855only", "")]),
+    # #856: the world's `p856own-2` blocks `p856kept`; `k856` the world keeps it, `k856r` a depclean removes it,
+    # `k856n` the owner `p856solo` has one version only.
+    "k856": (["dev-libs/p856own", "dev-libs/p856kept"],
+             [("dev-libs/p856own-1", "", ""), ("dev-libs/p856kept-1", "", "")]),
+    "k856r": (["dev-libs/p856own"], [("dev-libs/p856own-1", "", ""), ("dev-libs/p856kept-1", "", "")]),
+    "k856n": (["dev-libs/p856solo", "dev-libs/p856kept"], [("dev-libs/p856kept-1", "", "")]),
     # #852: `b44w` plus a second installed consumer of the provider that the world keeps as well.
     "m852": (["dev-libs/p844blk", "dev-libs/p573virt", "dev-libs/p852c"],
              [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p852c-1", _PIN_766, "")]),
@@ -1613,26 +1621,51 @@ def test_852_several_kept_consumers_are_named_in_one_message_and_none_under_a_bl
 
 @pytest.mark.parametrize("root, uninstalled, upgraded", [
     pytest.param("i850r", True, True, id="holder-a-depclean-removes-is-unmerged"),
-    pytest.param("i850", False, False, id="holder-a-depclean-keeps-blocks-the-new-version"),
+    pytest.param("i850", False, False, id="holder-a-depclean-keeps-the-row-takes-the-older-version"),
 ])
-def test_850_the_fast_plan_checks_blockers_recorded_by_installed_packages(
+def test_850_every_planner_checks_blockers_recorded_by_installed_packages(
         mrg_binary, emerge_binary, fixture_env, tmp_path, root, uninstalled, upgraded):
-    """Backlog #850, charter property 1 and the owner rule of 2026-11-29. The installed `p850inst-1`
-    records `!>=p850tgt-2` and the world upgrades `p850tgt` to 2. Root `i850r`: a depclean removes
-    `p850inst`, so every planner unmerges it in the same plan. Root `i850`: the world keeps it, so the
-    solvers refuse (the unresolved block) and the fast plan stays at `p850tgt-1`, which holds
-    no blocker; no plan has a new `health_checker.py --vdb` failure. Before #850 the fast plan listed
-    `p850tgt-2` beside the installed `p850inst-1` on both roots (a new `blocker` failure). Pubgrub still
-    plans `i850r` with that failure (residue #854), so its plan is not judged here."""
+    """Backlog #850, #854, #855, charter property 1 and the owner rule of 2026-11-29. The installed
+    `p850inst-1` records `!>=p850tgt-2` and the world upgrades `p850tgt` to 2. Root `i850r`: a depclean
+    removes `p850inst`, so every planner unmerges it in the same plan. Root `i850`: the world keeps it, so
+    every planner stays at the older version of the row (the installed `p850tgt-1`, which holds no
+    blocker) and none leaves a new `health_checker.py --vdb` failure. Before: the fast plan listed
+    `p850tgt-2` beside the installed holder on both roots (#850), pubgrub did the same on `i850r` (#854)
+    and both solvers refused `i850` where the fast plan took the older version (#855)."""
     for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
-        if label == "pubgrub" and root == "i850r":
-            continue  # pubgrub does not read the blockers an installed package records: residue #854
-        if root == "i850" and label != "fast":
-            assert text.returncode == 1 and "[blocks B" in text.stdout, (label, text.stdout, text.stderr)
-            continue
         assert text.returncode == 0, (label, text.stdout, text.stderr)
         built = {n.split(":")[0] for n in {c.split("/")[-1] for c in _built_838(text)}}
         assert ("p850tgt-2" in built) == upgraded, (label, text.stdout)
         rows = [line for line in text.stdout.splitlines() if line.startswith("[uninstall")]
         assert (len(rows) == 1 and "p850inst-1" in rows[0]) == uninstalled, (label, text.stdout)
+        assert _new_failures_838(js, vdb) == [], (root, label)
+
+
+@pytest.mark.parametrize("root, rc, built, uninstalled, message", [
+    pytest.param("k856", 0, False, False, "", id="world-keeps-the-target-owner-takes-the-older-version"),
+    pytest.param("k856r", 0, True, True, "", id="depclean-removes-the-target-it-is-unmerged"),
+    pytest.param("k856n", 1, False, False, "p856solo-1", id="owner-with-one-version-is-refused"),
+    pytest.param("h855", 1, False, False, "p855only-1", id="holder-blocks-the-only-version-is-refused"),
+])
+def test_856_a_planned_row_and_an_installed_package_a_depclean_keeps_never_meet(
+        mrg_binary, emerge_binary, fixture_env, tmp_path, root, rc, built, uninstalled, message):
+    """Backlog #855, #856, charter property 1 and the owner rule of 2026-11-29: all three planners agree.
+    `k856`: the world's `p856own-2` blocks `p856kept`, which the world keeps, so every planner stays at the
+    installed `p856own-1`; `k856r`: a depclean removes `p856kept`, so it is unmerged in the plan. With no
+    older version (`k856n`, and `h855` where a kept installed holder blocks the only version) the plan is
+    refused: the solvers through the unresolved `[blocks B]` row, the fast plan naming the row and the
+    action. Before #856 the fast plan unmerged the world's `p856kept` on `k856` and pubgrub did too (the
+    default solver refused)."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
+        assert text.returncode == rc, (label, text.stdout, text.stderr)
+        if rc:
+            if label == "fast":
+                assert text.stdout == "" and f"Cannot install dev-libs/{message}" in text.stderr, text.stderr
+            else:
+                assert "[blocks B" in text.stdout, (label, text.stdout)
+            continue
+        names = {n.split(":")[0] for n in {c.split("/")[-1] for c in _built_838(text)}}
+        assert ("p856own-2" in names) == built, (label, text.stdout)
+        rows = [line for line in text.stdout.splitlines() if line.startswith("[uninstall")]
+        assert (len(rows) == 1 and "p856kept-1" in rows[0]) == uninstalled, (label, text.stdout)
         assert _new_failures_838(js, vdb) == [], (root, label)

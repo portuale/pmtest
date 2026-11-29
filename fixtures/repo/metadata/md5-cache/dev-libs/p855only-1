@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #855 world package with one version, blocked by an installed holder
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=257174524805ee3243d3539b1c2e1aed
