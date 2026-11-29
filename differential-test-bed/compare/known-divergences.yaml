@@ -213,7 +213,7 @@
 - id: l0-pubgrub-736-virtual-not-merged
   layer: l0-pubgrub
   categories: [missing, totals]
-  slugs: ["virtual_perl-ExtUtils-MakeMaker"]
+  slugs: ["virtual_perl-ExtUtils-MakeMaker", "dev-lang_perl"]
   match: ["ebuild virtual/perl-ExtUtils-MakeMaker-7.760.0 present for real, absent for portuale",
           "real Total 1 vs portuale Total 0"]
   reason: >
@@ -221,8 +221,9 @@
     the perl the installed holders keep back (#698, #730). Portage plans an `R` of the installed
     virtual with its skipped-update block; `--solver=pubgrub` plans nothing for it (it is already
     installed and up to date as far as the plan can take it), so the `R` row and the total differ.
-    No package is wrong.
-    Masking tradeoff: exact rows, one cell, pubgrub only.
+    The `dev-lang/perl` cell is the same: Portage reinstalls the installed 5.42.2 (`R`), pubgrub
+    keeps it and prints the hold NOTE (Total 0). No package is wrong.
+    Masking tradeoff: exact rows, two cells, pubgrub only.
   owner: charter
 
 - id: l0-pubgrub-698-skipped-block-messages
