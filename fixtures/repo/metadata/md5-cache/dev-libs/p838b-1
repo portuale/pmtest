@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #838 second provider, old subslot
+EAPI=8
+KEYWORDS=amd64
+SLOT=0/1
+_md5_=fc82b6153c4c7cde26258235264667a8

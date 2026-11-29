@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #838 world package needing the new provider through a USE-conditional dependency, flag on by default
+EAPI=8
+IUSE=+flag
+KEYWORDS=amd64
+RDEPEND=flag? ( =dev-libs/p569prov-5.44* )
+SLOT=0
+_md5_=84bc5262db18f463fcbb233b7f2f6a16

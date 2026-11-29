@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #838 world package, older version, no provider needs
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=1d9a4e7d40dc7240186f733ddb678c2a

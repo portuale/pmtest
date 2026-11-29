@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #838 consumer whose tree pins both providers
+EAPI=8
+KEYWORDS=amd64
+RDEPEND==dev-libs/p569prov-5.42* dev-libs/p569prov:= =dev-libs/p838b-1* dev-libs/p838b:=
+SLOT=0
+_md5_=5b54614ee37c6f564b35a15fb66c213f

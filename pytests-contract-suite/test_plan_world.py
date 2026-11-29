@@ -133,6 +133,7 @@ def test_740_the_plan_takes_the_newest_arm(mrg_binary, fixture_env, tmp_path):
 _BIND_766 = "dev-libs/p569prov:0/5.42="
 _PIN_766 = "=dev-libs/p569prov-5.42* " + _BIND_766
 _NEW_766 = "dev-libs/p569prov-5.44"
+_PIN_B_838 = "=dev-libs/p838b-1* dev-libs/p838b:0/1="
 # Roots: name -> (world atoms added, installed entries added as (cpv, RDEPEND, DEPEND)).
 _ROOTS_766 = {
     "ctl": ([], []),
@@ -181,6 +182,23 @@ _ROOTS_766 = {
     ),
     # #826: a world package whose only version needs the new provider, and the consumer that cannot follow.
     "a826only": (["dev-libs/p826only"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    # #838: shapes the hold's required-move test and the scan's one-refusal-per-consumer left open.
+    # The blocker `!>=p569prov-5.44` needs the old provider: with the provider in the world the move
+    # and the blocker meet, and without the move the consumer is fine.
+    "old": (["dev-libs/p569prov", "dev-libs/p838old"], []),
+    "oldc": (["dev-libs/p569prov", "dev-libs/p838old"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    # A `flag? ( =p569prov-5.44* )` dependency, the flag on by default.
+    "use": (["dev-libs/p838use"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    # One out-of-walk consumer recording a pin on each of two providers; `p569pull-2` needs the first.
+    "dual": (["dev-libs/p569pull", "dev-libs/p838b"],
+             [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p838dual-1", _PIN_766 + " " + _PIN_B_838, "")]),
+    "dualb": (["dev-libs/p838b", "dev-libs/p569prov"],
+              [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p838dual-1", _PIN_766 + " " + _PIN_B_838, "")]),
+    "duala": (["dev-libs/p569pull"],
+              [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p838dual-1", _PIN_766 + " " + _PIN_B_838, "")]),
+    # The consumer is in the walk: its recorded binding on the first provider, its pin on the second.
+    "a10d": (["dev-libs/p569prov", "dev-libs/p838dual"],
+             [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p838dual-1", _BIND_766 + " " + _PIN_B_838, "")]),
     # #774: the only version of the holder that accepts the new provider is keyword-masked.
     "w774": (["dev-libs/p569prov", "dev-libs/p774mask"], [("dev-libs/p774mask-1", _PIN_766, "")]),
     # #775: installed 1 accepts the new provider; the newest visible version, 2, still pins the old one.
@@ -199,10 +217,10 @@ def _root_766(fixture_env, tmp_path, name):
     wfile = root / "var/lib/portage/world"
     wfile.write_text(wfile.read_text() + "".join(f"{w}\n" for w in world))
     seed_updates_record(root)
-    for cpv, rdepend, depend in installed:
+    for cpv, rdepend, depend, *slot in installed:
         entry = root / "var/db/pkg" / cpv
         entry.mkdir(parents=True)
-        for key, text in (("CATEGORY", cpv.split("/")[0]), ("EAPI", "8"), ("SLOT", "0"),
+        for key, text in (("CATEGORY", cpv.split("/")[0]), ("EAPI", "8"), ("SLOT", slot[0] if slot else "0"),
                           ("repository", "testrepo"), ("RDEPEND", rdepend)):
             (entry / key).write_text(text + "\n")
         if depend:
@@ -1171,3 +1189,160 @@ def test_830_a_new_slot_is_proposed_when_asked_or_plainly_needed(
     rows = _slot_rows_830(mrg_binary, fixture_env, tmp_path, world_atom, mode)
     assert ("2", "2", "new") in rows, rows
     assert ("1", "1.1", "upgrade") in rows, rows
+
+
+# --- backlog #838, #843: shapes the hold's required-move test left open ----------------------------
+# Expected behaviour is the charter ("Dependencies hold") and the owner rule of 2026-11-28 (the end
+# state of a plan is consistent, no installed package left with an unmet runtime dependency, whatever
+# the user asked), judged by `health_checker.py --vdb` on the `-v --json` plan. Captures:
+# `LLM/evidence/02.838/`.
+
+
+def _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name):
+    """The `-v --json` plan of each planner on root `name`: default solver, pubgrub, `mrg --plan-world`,
+    as (label, text run, json run, vdb)."""
+    env = _root_766(fixture_env, tmp_path, name)
+    vdb = tmp_path / "root/var/db/pkg"
+    out = []
+    for label, argv in (
+        ("default", [str(emerge_binary)]),
+        ("pubgrub", [str(emerge_binary), "--solver=pubgrub"]),
+    ):
+        full = [*argv, "--pretend", "--verbose", "--update", "--deep", "--getbinpkg=n", "@world"]
+        text = subprocess.run(full, capture_output=True, text=True, check=False, env=env)
+        js = subprocess.run([*full[:-1], "--json", "@world"], capture_output=True, text=True, check=False, env=env)
+        out.append((label, text, js, vdb))
+    text = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                          capture_output=True, text=True, check=False, env=env)
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "-v", "--sort", "depend"],
+                        capture_output=True, text=True, check=False, env=env)
+    out.append(("fast", text, js, vdb))
+    return out
+
+
+def _new_failures_838(js, vdb):
+    """What `health_checker.py --vdb` finds in a plan portuale would run: none for a refused plan."""
+    doc = hc.parse_json_output(js.stdout)
+    assert doc is not None, js.stdout[:300]
+    if hc.refusal(doc):
+        return []
+    return [f for f in hc.check_document(doc, vdb) if f.is_failure and not f.pre_existing]
+
+
+def _built_838(text):
+    return {m.group(1) for m in (re.match(r"^\[ebuild[^\]]*\] (\S+?)(?::\S+)?(?: \[.*?\])?(?: to .*)?(?: \d+ KiB)?$", l)
+                                for l in text.stdout.splitlines()) if m}
+
+
+def test_838_a_blocker_that_needs_the_old_provider_is_refused_or_holds_it(
+    mrg_binary, emerge_binary, fixture_env, tmp_path
+):
+    """Backlog #838. Root `old`: the world's `p838old-1` has `!>=p569prov-5.44` and the provider is in the
+    world, so the move and the blocker meet: both solvers refuse (rc 1, the unsatisfied block), which is a
+    consistent end state; the fast plan does not check blockers. Root `oldc` adds the pinned
+    `p573virt-1`: the provider stays at 5.42, `p838old-1` installs, and all three plans are clean. Already
+    right before #838; mutation, run once: `!>=p569prov-5.50` in the ebuild makes `old` plan with rc 0."""
+    for name, rc in (("old", 1), ("oldc", 0)):
+        plans = _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path / name, name)
+        for label, text, js, vdb in plans:
+            if label == "fast":
+                assert "p838old-1" in text.stdout, text.stdout
+                continue
+            assert text.returncode == rc, (name, label, text.stdout, text.stderr)
+            assert _new_failures_838(js, vdb) == [], (name, label)
+            if name == "oldc":
+                assert "p569prov-5.44" not in "".join(_built_838(text)), (label, text.stdout)
+                assert "dev-libs/p838old-1" in _built_838(text), (label, text.stdout)
+
+
+def test_838_a_use_conditional_requirement_with_the_flag_on_is_seen(
+    mrg_binary, emerge_binary, fixture_env, tmp_path
+):
+    """Backlog #838, charter property "Dependencies hold". Root `use`: `p838use-2` needs
+    `=p569prov-5.44*` only through `flag? ( ... )`, the flag on by default, and `p573virt-1` (out of the
+    walk) pins 5.42. All three planners install `p838use-1` and keep the provider; the plans are clean on
+    `health_checker.py --vdb`. Already right before #838 (S0: `LLM/evidence/02.838/before/use.*`). What it
+    isolates: the requirement exists only through the enabled flag; the fixture with `-flag` plans
+    `p838use-2` (mutation, run once: IUSE `-flag` in the ebuild and its cache entry)."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, "use"):
+        assert text.returncode == 0, (label, text.stdout, text.stderr)
+        built = _built_838(text)
+        assert "dev-libs/p838use-1" in built and "dev-libs/p838use-2" not in built, (label, built)
+        assert "p569prov-5.44" not in "".join(built), (label, built)
+        assert _new_failures_838(js, vdb) == [], label
+
+
+@pytest.mark.parametrize("name, older", [
+    pytest.param("dual", True, id="dual-first-provider-needed-by-a-package"),
+    pytest.param("dualb", False, id="dualb-neither-needed"),
+    pytest.param("duala", True, id="duala-second-provider-not-in-the-world"),
+])
+def test_838_a_consumer_recording_two_pins_holds_both_providers(
+    mrg_binary, emerge_binary, fixture_env, tmp_path, name, older
+):
+    """Backlog #838 (review D4), charter property "Dependencies hold". The out-of-walk `p838dual-1` records
+    a pin on `p569prov` and on `p838b`. Root `dual`: the world's `p569pull-2` needs 5.44 and `p838b` would
+    move to 2; every planner keeps both providers and installs `p569pull-1`. The scan files one refusal per
+    consumer, so the default solver used to hold the first provider only, and its held walk was discarded
+    for the second: the plan moved both and left `p838dual-1` unmet (four findings,
+    `LLM/evidence/02.838/before/dual.df.health.txt`). `dualb` has no package needing the move, `duala` has
+    `p838b` outside the world."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name):
+        assert text.returncode == 0, (label, text.stdout, text.stderr)
+        built = _built_838(text)
+        assert not any(p.startswith(("dev-libs/p569prov-", "dev-libs/p838b-", "dev-libs/p569pull-2")) for p in built), (label, built)
+        assert ("dev-libs/p569pull-1" in built) == older, (label, built)
+        assert _new_failures_838(js, vdb) == [], label
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_838_a_consumer_in_the_walk_that_pins_one_provider_and_binds_another(
+    emerge_binary, fixture_env, tmp_path, solver
+):
+    """Backlog #838 (the refusal only the pubgrub scan files, `tree_pin_refuses`). Root `a10d`: the world
+    holds `p569prov` and `p838dual`, installed with a binding on the first provider and a pin on `p838b`.
+    Both providers stay on both solvers and the plan is clean on `health_checker.py --vdb`. Already right
+    before #838. What it isolates: the consumer's tree pin on the second provider next to a plain binding
+    on the first (mutation, run once: `p838dual-1` without `=p838b-1*` in its ebuild moves `p838b` to 2)."""
+    env = _root_766(fixture_env, tmp_path, "a10d")
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            "--update", "--deep", "--getbinpkg=n", "@world"]
+    run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    built = _built_838(run)
+    assert not any(p.startswith(("dev-libs/p569prov-", "dev-libs/p838b-")) for p in built), built
+    js = subprocess.run([*argv[:-1], "--json", "@world"], capture_output=True, text=True, check=False, env=env)
+    assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
+
+
+@pytest.mark.parametrize("name", ["pull", "dual"])
+def test_843_the_fast_plan_chooses_the_or_arm_against_the_held_provider(
+    mrg_binary, fixture_env, tmp_path, name
+):
+    """Backlog #843, charter property 3 (no needless work). Roots `pull` and `dual`,
+    `mrg --plan-world --sort depend`: the plan holds `p569prov` at 5.42, so the `||` of the walked
+    `p569virt-1` (`=p569prov-5.42* ... ~p569core-1.0`) is met by the held provider and `p569core` is not
+    planned. The default solver's plan is the comparison (it never listed it). Before: `N p569core-1.0`
+    (`LLM/evidence/02.841/after/pull.fast-txt.out`); health clean either way."""
+    env = _root_766(fixture_env, tmp_path, name)
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569core" not in run.stdout and "[ebuild  N     ] dev-libs/p569pull-1:0" in run.stdout, run.stdout
+    assert "stays at 5.42" in run.stderr, run.stderr
+
+
+def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(emerge_binary, fixture_env, tmp_path):
+    """Backlog #838 (the depth-0 rows). Root `pull`, `emerge -pv --update @world` (no `--deep`), default
+    solver: the skip WARNING keeps listing the shared `p569virt-1` among the recorded atoms the new
+    provider conflicts with, as the `||` arm and the binding it records do reject 5.44 (the form Portage
+    prints). The one action it gives names `p573virt`, the only consumer with no route: the hint line
+    never names `p569virt`, and the plan lists `p569pull-1` and no provider or `p569core` row."""
+    env = _root_766(fixture_env, tmp_path, "pull")
+    run = subprocess.run([str(emerge_binary), "--pretend", "--verbose", "--update", "--getbinpkg=n", "@world"],
+                         capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "To let it move: emerge --unmerge dev-libs/p573virt\n" in run.stdout, run.stdout
+    assert "--unmerge dev-libs/p569virt" not in run.stdout, run.stdout
+    built = _built_838(run)
+    assert "dev-libs/p569pull-1" in built and not any(p.startswith(("dev-libs/p569prov", "dev-libs/p569core")) for p in built), built
