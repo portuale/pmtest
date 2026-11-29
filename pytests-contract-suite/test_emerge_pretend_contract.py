@@ -14912,6 +14912,27 @@ def test_package_use_mask_and_force_with_atom_specificity_ordering(emerge_binary
     )
 
 
+_SAMEPKG_CONSUMERS = (
+    "changeddepspkg",
+    "changedslotpkg",
+    "libcnoisepkg",
+    "movedkeydepspkg",
+    "multilinevdb",
+)
+"""The installed fixtures whose RDEPEND needs `dev-libs/samepkg` and that no
+world, system or profile atom keeps: a blocker that unmerges `samepkg` removes
+them first (#844)."""
+
+
+def _consumer_uninstalls(root, repo=""):
+    """The `[uninstall]` rows that precede `samepkg`'s own (see
+    `_SAMEPKG_CONSUMERS`); `repo` is the `-v` repository suffix."""
+    return [
+        f"[uninstall     ] dev-libs/{name}-1.0{repo} to {root}"
+        for name in _SAMEPKG_CONSUMERS
+    ]
+
+
 def test_strong_blocker_matches_an_installed_package(emerge_binary, fixture_env):
     """dev-libs/blockerpkg's RDEPEND is "!!dev-libs/samepkg", and
     dev-libs/samepkg-1.0 is already installed per the fixture vdb.
@@ -14927,7 +14948,17 @@ def test_strong_blocker_matches_an_installed_package(emerge_binary, fixture_env)
     reports the block **satisfied**: the teal lowercase `b`, rc 0. (#68
     S3 replaced the old vdb reverse scan, under which this was `B`/rc 1.)
     Portage also prints an `[uninstall] dev-libs/samepkg-1.0` merge-list row
-    that portuale does not yet model -- backlog #72."""
+    that portuale does not yet model -- backlog #72.
+
+    End-state rule (#844): the expected text comes from the charter's
+    property 1 (every kept package has its dependencies) and the owner rule
+    of 2026-11-29 (the end state of a plan is consistent), not from
+    Portage. The five installed packages that need `samepkg`
+    (`_SAMEPKG_CONSUMERS`) are outside the world, so a `--depclean` removes
+    them anyway; the same run unmerges them before `samepkg`. Portage's
+    capture (B0 u1, oracle_b4) differs on purpose: it unmerges `samepkg` only and
+    leaves them unmet.
+    """
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/blockerpkg"], fixture_env)
     assert result.returncode == 0
     # plain --pretend (verbosity 2) shows no Total:/Conflict: line. #72 B4
@@ -14936,6 +14967,7 @@ def test_strong_blocker_matches_an_installed_package(emerge_binary, fixture_env)
     # ROOT, the pre-existing portuale-wide divergence).
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/blockerpkg-1.0 to {fixture_env["ROOT"]}',
+        *_consumer_uninstalls(fixture_env["ROOT"]),
         f'[uninstall     ] dev-libs/samepkg-1.0 to {fixture_env["ROOT"]}',
         '[blocks b      ] dev-libs/samepkg ("dev-libs/samepkg" is hard blocking dev-libs/blockerpkg-1.0)',
     ]
@@ -15915,12 +15947,23 @@ def test_blocker_lines_print_after_every_package_line_not_inline(
     appends when the uninstall task is selected, exactly B0 u3
     (`newpkg`, `blockerorderpkg`, `[uninstall] samepkg`, `[blocks b]`).
     Portage 3.0.82.2 oracle (container, 2026-09-16/17): samepkg is
-    unwalked -> satisfied `b` + uninstall row, rc 0."""
+    unwalked -> satisfied `b` + uninstall row, rc 0.
+
+    End-state rule (#844): the expected text comes from the charter's
+    property 1 (every kept package has its dependencies) and the owner rule
+    of 2026-11-29 (the end state of a plan is consistent), not from
+    Portage. The five installed packages that need `samepkg`
+    (`_SAMEPKG_CONSUMERS`) are outside the world, so a `--depclean` removes
+    them anyway; the same run unmerges them before `samepkg`. Portage's
+    capture (B0 u3, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
+    leaves them unmet.
+    """
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/blockerorderpkg"], fixture_env)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/newpkg-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/blockerorderpkg-1.0 to {fixture_env["ROOT"]}',
+        *_consumer_uninstalls(fixture_env["ROOT"]),
         f'[uninstall     ] dev-libs/samepkg-1.0 to {fixture_env["ROOT"]}',
         '[blocks b      ] dev-libs/samepkg ("dev-libs/samepkg" is hard blocking dev-libs/blockerorderpkg-1.0)',
     ]
@@ -15932,7 +15975,17 @@ def test_blocker_line_is_coloured_under_color_y(emerge_binary, fixture_env):
     (\\x1b[31;01m) for the unresolved `B`, "teal" (\\x1b[36m) for the
     satisfied `b` (Portage PKG_BLOCKER_SATISFIED; #68 S2/S3). `-v` widens
     the bracket by the mask column's own space (Portage
-    empty_space_in_brackets)."""
+    empty_space_in_brackets).
+
+    End-state rule (#844): the expected text comes from the charter's
+    property 1 (every kept package has its dependencies) and the owner rule
+    of 2026-11-29 (the end state of a plan is consistent), not from
+    Portage. The five installed packages that need `samepkg`
+    (`_SAMEPKG_CONSUMERS`) are outside the world, so a `--depclean` removes
+    them anyway; the same run unmerges them before `samepkg`. Portage's
+    capture (B0 u5c, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
+    leaves them unmet.
+    """
     result = _run(
         [str(emerge_binary)], ["--pretend", "--color=y", "-v", "dev-libs/blockerpkg"], fixture_env
     )
@@ -15944,9 +15997,13 @@ def test_blocker_line_is_coloured_under_color_y(emerge_binary, fixture_env):
     # (PKG_UNINSTALL, Portage output.py:285-286; B0 u5c), the satisfied `b`
     # line stays teal right after it.
     assert result.stdout.splitlines()[1] == (
+        f"[{R}uninstall{Z}     ] {R}dev-libs/changeddepspkg-1.0::testrepo{Z} \x1b[32mto {fixture_env['ROOT']}{Z}"
+    )
+    last = len(_SAMEPKG_CONSUMERS) + 1
+    assert result.stdout.splitlines()[last] == (
         f"[{R}uninstall{Z}     ] {R}dev-libs/samepkg-1.0::__unknown__{Z} \x1b[32mto {fixture_env['ROOT']}{Z}"
     )
-    assert result.stdout.splitlines()[2] == (
+    assert result.stdout.splitlines()[last + 1] == (
         f"[{T}blocks{Z} {T}b{Z}      ] {T}dev-libs/samepkg{Z}"
         f'{T} ("dev-libs/samepkg" is hard blocking dev-libs/blockerpkg-1.0){Z}'
     )
@@ -15963,15 +16020,25 @@ def test_oracle_b4_uninstall_row_counters_and_quiet_shape(emerge_binary, fixture
 
     Container oracle, Portage 3.0.82.2 (`differential-test-bed/findings/l0.md` "#68/#72 B0",
     u2/u5b).
+
+    End-state rule (#844): the expected text comes from the charter's
+    property 1 (every kept package has its dependencies) and the owner rule
+    of 2026-11-29 (the end state of a plan is consistent), not from
+    Portage. The five installed packages that need `samepkg`
+    (`_SAMEPKG_CONSUMERS`) are outside the world, so a `--depclean` removes
+    them anyway; the same run unmerges them before `samepkg`. Portage's
+    capture (B0 u2/u5b) differs on purpose: it unmerges `samepkg` only and
+    leaves them unmet.
     """
     result = _run([str(emerge_binary)], ["--pretend", "-v", "dev-libs/blockerpkg"], fixture_env)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/blockerpkg-1.0::testrepo to {fixture_env["ROOT"]}',
+        *_consumer_uninstalls(fixture_env["ROOT"], "::testrepo"),
         f'[uninstall     ] dev-libs/samepkg-1.0::__unknown__ to {fixture_env["ROOT"]}',
         '[blocks b      ] dev-libs/samepkg ("dev-libs/samepkg" is hard blocking dev-libs/blockerpkg-1.0)',
         "",
-        "Total: 1 package (1 new, 1 uninstall), Size of downloads: 0 KiB",
+        "Total: 1 package (1 new, 6 uninstalls), Size of downloads: 0 KiB",
         "Conflict: 1 block (all satisfied)",
     ], result.stdout
 
@@ -15981,6 +16048,10 @@ def test_oracle_b4_uninstall_row_counters_and_quiet_shape(emerge_binary, fixture
     assert quiet.returncode == 0
     assert quiet.stdout.splitlines() == [
         f'[ebuild  N    ] dev-libs/blockerpkg-1.0 to {fixture_env["ROOT"]}',
+        *[
+            row.replace("[uninstall     ]", "[uninstall    ]")
+            for row in _consumer_uninstalls(fixture_env["ROOT"])
+        ],
         f'[uninstall    ] dev-libs/samepkg-1.0 to {fixture_env["ROOT"]}',
         '[blocks b     ] dev-libs/samepkg ("dev-libs/samepkg" is hard blocking dev-libs/blockerpkg-1.0)',
     ], quiet.stdout
@@ -16006,6 +16077,15 @@ def test_oracle_b4_satisfied_blocker_prints_after_the_uninstall_row(
     instead of first); the pre-#142 pin had the stale portuale order
     here. A `blockerpkg graphblockerparent` fixture-oracle bed cell
     re-verifies the full bytes at Phase 9 close-out.
+
+    End-state rule (#844): the expected text comes from the charter's
+    property 1 (every kept package has its dependencies) and the owner rule
+    of 2026-11-29 (the end state of a plan is consistent), not from
+    Portage. The five installed packages that need `samepkg`
+    (`_SAMEPKG_CONSUMERS`) are outside the world, so a `--depclean` removes
+    them anyway; the same run unmerges them before `samepkg`. Portage's
+    capture (B0 u6, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
+    leaves them unmet.
     """
     result = _run(
         [str(emerge_binary)],
@@ -16018,6 +16098,7 @@ def test_oracle_b4_satisfied_blocker_prints_after_the_uninstall_row(
         f'[ebuild  N     ] dev-libs/weakblockerpkg-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/graphblockerparent-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/blockerpkg-1.0 to {fixture_env["ROOT"]}',
+        *_consumer_uninstalls(fixture_env["ROOT"]),
         f'[uninstall     ] dev-libs/samepkg-1.0 to {fixture_env["ROOT"]}',
         '[blocks b      ] dev-libs/samepkg ("dev-libs/samepkg" is hard blocking dev-libs/blockerpkg-1.0)',
         '[blocks B      ] dev-libs/blockerpartnerpkg ("dev-libs/blockerpartnerpkg" is soft '
@@ -17653,7 +17734,13 @@ def test_pv_totals_summary_line(emerge_binary, fixture_env):
     `localized_size`, KiB-only, no locale grouping) and the `Fetch
     Restriction: N package[s][ (M unsatisfied)]` line, and the
     `Conflict:` line's `(N unsatisfied)`/`(all satisfied)` suffix (#68
-    S2/S3 classified it from `BlockerConflict::unsolvable`)."""
+    S2/S3 classified it from `BlockerConflict::unsolvable`).
+
+    The `6 uninstalls` below (Portage's capture B0 u2 has 1) come from the
+    charter's property 1 and the owner rule of 2026-11-29 (end state
+    consistent): the five installed `samepkg` consumers outside the world
+    are unmerged in the same run (see `_SAMEPKG_CONSUMERS`); Portage's
+    capture differs on purpose."""
     # Plain `-p` (no -v): no Total line at all.
     plain = _run([str(emerge_binary)], ["--pretend", "dev-libs/newpkg"], fixture_env)
     assert "Total:" not in plain.stdout
@@ -17684,7 +17771,7 @@ def test_pv_totals_summary_line(emerge_binary, fixture_env):
     blk = _run([str(emerge_binary)], ["--pretend", "-v", "dev-libs/blockerpkg"], fixture_env)
     assert blk.returncode == 0
     assert blk.stdout.splitlines()[-2:] == [
-        "Total: 1 package (1 new, 1 uninstall), Size of downloads: 0 KiB",
+        "Total: 1 package (1 new, 6 uninstalls), Size of downloads: 0 KiB",
         "Conflict: 1 block (all satisfied)",
     ]
 
@@ -28511,6 +28598,12 @@ def test_oracle_87_rdepend_disjunctive_wait_is_default_bed_covered(
     `differential-test-bed/findings/l0.md` "#75 C0" (u1/n5), and portuale omits Portage's
     `to <root>/` suffix on a non-"/" ROOT like every other fixture pin.
 
+    The first tree (u1) carries the five consumer `[uninstall]` rows
+    (`_SAMEPKG_CONSUMERS`) that the same run now unmerges: the expected
+    text comes from the charter's property 1 and the owner rule of
+    2026-11-29 (end state consistent), and Portage's u1 capture differs on
+    purpose (it unmerges `samepkg` only).
+
     Not pinned here, by C2's stop (`#75 C2`, backlog #81): p2b's
     tree-only satisfied row (the tree-mode serializer schedules an
     uninstall flat mode never reaches -- `scheduled_uninstalls` as
@@ -28531,6 +28624,10 @@ def test_oracle_87_rdepend_disjunctive_wait_is_default_bed_covered(
         '[blocks b      ]  dev-libs/samepkg ("dev-libs/samepkg" is hard '
         "blocking dev-libs/blockerpkg-1.0)",
         f'[uninstall     ]   dev-libs/samepkg-1.0 to {fixture_env["ROOT"]}',
+        *[
+            row.replace("[uninstall     ] ", "[uninstall     ]  ")
+            for row in reversed(_consumer_uninstalls(fixture_env["ROOT"]))
+        ],
         f'[ebuild  N     ] dev-libs/blockerpkg-1.0 to {fixture_env["ROOT"]}',
     ], result.stdout
 
@@ -28757,6 +28854,13 @@ def test_oracle_b2c_uninstall_resolved_block_sees_the_complete_mode_sets(
 
     Container oracle, Portage 3.0.82.2 (`differential-test-bed/findings/l0.md` "#68/#72 B0"
     u4 and "#68 S0" cell d).
+
+    The control now also unmerges `bconsumer` (before `blocked`): outside
+    the world a `--depclean` removes it, so the end state stays consistent
+    (charter property 1 and the owner rule of 2026-11-29); Portage's
+    capture (cell d) unmerges `blocked` only and leaves it unmet, so it
+    differs on purpose. The world case (`bconsumer` kept) is unchanged on
+    stdout; stderr now names the consumer and `emerge --unmerge`.
     """
     root = _b1_root(
         tmp_path,
@@ -28781,6 +28885,7 @@ def test_oracle_b2c_uninstall_resolved_block_sees_the_complete_mode_sets(
         "Conflict: 1 block (1 unsatisfied)",
     ], result.stdout
     assert "installed at the same time" in result.stderr
+    assert "emerge --unmerge dev-libs/bconsumer" in result.stderr
 
     # Control (#68 cell d): the consumer is installed but unreachable from
     # any required set, so the retry finds no parent.
@@ -28817,11 +28922,12 @@ def test_oracle_b2c_uninstall_resolved_block_sees_the_complete_mode_sets(
     assert control.returncode == 0
     assert control.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/bparent-1.0::testrepo to {control_root}',
+        f'[uninstall     ] dev-libs/bconsumer-1.0::testrepo to {control_root}',
         f'[uninstall     ] dev-libs/blocked-1.0::testrepo to {control_root} USE="flip" ',
         '[blocks b      ] <dev-libs/blocked-2.0 ("<dev-libs/blocked-2.0" is soft '
         "blocking dev-libs/bparent-1.0)",
         "",
-        "Total: 1 package (1 new, 1 uninstall), Size of downloads: 0 KiB",
+        "Total: 1 package (1 new, 2 uninstalls), Size of downloads: 0 KiB",
         "Conflict: 1 block (all satisfied)",
     ], control.stdout
 

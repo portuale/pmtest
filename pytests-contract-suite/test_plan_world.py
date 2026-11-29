@@ -203,6 +203,18 @@ _ROOTS_766 = {
     "w774": (["dev-libs/p569prov", "dev-libs/p774mask"], [("dev-libs/p774mask-1", _PIN_766, "")]),
     # #775: installed 1 accepts the new provider; the newest visible version, 2, still pins the old one.
     "w775": (["dev-libs/p569prov", "dev-libs/p775pick"], [("dev-libs/p775pick-1", _PIN_766, "")]),
+    # #844: a world package whose blocker `!<p569prov-5.44` unmerges the installed provider. The
+    # consumer `p573virt-1` is outside the world (`blk`, `b44`), in the world (`blkw`, `b44w`), or
+    # kept only through a build-time edge of a world package (`blkb`, `b44b`). `p838blk` has an older
+    # version without the blocker; `p844blk` has one version only.
+    "blk": (["dev-libs/p838blk"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "b44": (["dev-libs/p844blk"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "blkw": (["dev-libs/p838blk", "dev-libs/p573virt"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "b44w": (["dev-libs/p844blk", "dev-libs/p573virt"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "blkb": (["dev-libs/p838blk", "dev-libs/p844bd"],
+             [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p844bd-1", "", "dev-libs/p573virt")]),
+    "b44b": (["dev-libs/p844blk", "dev-libs/p844bd"],
+             [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p844bd-1", "", "dev-libs/p573virt")]),
 }
 
 
@@ -1352,3 +1364,82 @@ def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(e
     assert len(arm_rows) == 1 and "(dev-libs/p573virt-1" in arm_rows[0], rows
     built = _built_838(run)
     assert "dev-libs/p569pull-1" in built and not any(p.startswith(("dev-libs/p569prov", "dev-libs/p569core")) for p in built), built
+
+
+# --- backlog #844: a blocker that unmerges a package leaves no installed consumer unmet ------------
+#
+# Expected text: charter property 1 (every kept package has its dependencies) and the owner rule of
+# 2026-11-29 (the end state of a plan is consistent). When a blocker unmerges `p569prov-5.42` and the
+# installed consumers `p573virt-1` / `p569virt-1` still need it: a consumer a `--depclean` removes
+# anyway is unmerged in the same run, before what it needs; one it keeps makes the plan take the
+# blocker owner's older version, else refuse naming the consumer and `emerge --unmerge`. Portage's
+# own plan for `blk` unmerges the provider only and leaves both consumers unmet (it differs on
+# purpose). Health: `health_checker.py --vdb` on the `--json` plan has no new failure.
+
+_DEPTH_844 = [pytest.param(["--update"], id="u"), pytest.param(["--update", "--deep"], id="uD")]
+
+
+def _run_844(emerge_binary, fixture_env, tmp_path, solver, root, depth):
+    env = _root_766(fixture_env, tmp_path, root)
+    argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
+            *depth, "--newuse", "--getbinpkg=n", "@world"]
+    return subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+
+
+def _plan_rows_844(stdout):
+    """`(kind, cpv)` of each merge-list row, in order: `ebuild` rows and `uninstall` rows."""
+    return [(m.group(1), m.group(2)) for line in stdout.splitlines()
+            if (m := re.match(r"\[(ebuild|uninstall)[^\]]*\] (\S+?)(?::\S+)?(?:::\S+)?(?: \[.*?\])? to ", line))]
+
+
+@pytest.mark.parametrize("depth", _DEPTH_844)
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+@pytest.mark.parametrize("root,owner", [("blk", "p838blk-2"), ("b44", "p844blk-1")])
+def test_844_a_consumer_a_depclean_removes_is_unmerged_before_what_it_needs(
+        emerge_binary, fixture_env, tmp_path, solver, root, owner, depth):
+    """Backlog #844, charter property 1 and the owner rule of 2026-11-29. Roots `blk` and `b44`: the
+    world package's blocker `!<p569prov-5.44` unmerges `p569prov-5.42`; `p573virt-1` and `p569virt-1`
+    need it and are outside the world, so a `--depclean` removes them. Both solvers unmerge them in
+    the same run, each before the row of what it needs, rc 0, at `-u` and `-uD`."""
+    run = _run_844(emerge_binary, fixture_env, tmp_path, solver, root, depth)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _plan_rows_844(run.stdout)
+    uninstalls = [cpv for kind, cpv in rows if kind == "uninstall"]
+    assert sorted(uninstalls) == ["dev-libs/p569prov-5.42", "dev-libs/p569virt-1", "dev-libs/p573virt-1"], rows
+    assert uninstalls[-1] == "dev-libs/p569prov-5.42", rows
+    assert ("ebuild", f"dev-libs/{owner}") in rows, rows
+    assert "3 uninstalls" in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("depth", _DEPTH_844)
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+@pytest.mark.parametrize("root", ["blkw", "blkb"])
+def test_844_a_kept_consumer_makes_the_plan_take_the_owners_older_version(
+        emerge_binary, fixture_env, tmp_path, solver, root, depth):
+    """Backlog #844, owner rule of 2026-11-29. Roots `blkw` (the consumer is in the world) and `blkb`
+    (a world package needs it at build time): a `--depclean` keeps `p573virt-1`, so the provider
+    stays. `p838blk` has an older version without the blocker: both solvers plan `p838blk-1` and
+    unmerge nothing, rc 0."""
+    run = _run_844(emerge_binary, fixture_env, tmp_path, solver, root, depth)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = _plan_rows_844(run.stdout)
+    assert ("ebuild", "dev-libs/p838blk-1") in rows, rows
+    assert not [r for r in rows if r[0] == "uninstall"], rows
+    assert "p838blk-2" not in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("depth", _DEPTH_844)
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+@pytest.mark.parametrize("root", ["b44w", "b44b"])
+def test_844_a_kept_consumer_with_no_older_owner_is_refused_naming_the_action(
+        emerge_binary, fixture_env, tmp_path, solver, root, depth):
+    """Backlog #844, owner rule of 2026-11-29. Roots `b44w` and `b44b`: the blocker owner has one
+    version only and a `--depclean` keeps `p573virt-1`, so the plan is refused (rc 1, the unresolved
+    block) and the message names the consumer and the one action, `emerge --unmerge`."""
+    run = _run_844(emerge_binary, fixture_env, tmp_path, solver, root, depth)
+    assert run.returncode == 1, (run.stdout, run.stderr)
+    assert "[blocks B" in run.stdout, run.stdout
+    assert "Cannot install dev-libs/p844blk-1" in run.stderr, run.stderr
+    assert "dev-libs/p573virt-1" in run.stderr, run.stderr
+    assert "Run: emerge --unmerge dev-libs/p573virt" in run.stderr, run.stderr
+    assert not [r for r in _plan_rows_844(run.stdout) if r[0] == "uninstall"], run.stdout
