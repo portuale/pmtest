@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #850 target, new version that an installed package blocks
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=478c21c90a8b4e51f75d991cafb948c6

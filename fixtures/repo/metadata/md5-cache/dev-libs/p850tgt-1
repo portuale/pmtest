@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #850 target, old version
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=20d7bb5893b623d2a6e75b04e8a11038

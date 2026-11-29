@@ -28860,7 +28860,8 @@ def test_oracle_b2c_uninstall_resolved_block_sees_the_complete_mode_sets(
     (charter property 1 and the owner rule of 2026-11-29); Portage's
     capture (cell d) unmerges `blocked` only and leaves it unmet, so it
     differs on purpose. The world case (`bconsumer` kept) is unchanged on
-    stdout; stderr now names the consumer and the action in the form of the hold message.
+    stdout; stderr has Portage's error block only (since the refusal is the block row, a second
+    message naming the consumer repeated it: charter "Messages help").
     """
     root = _b1_root(
         tmp_path,
@@ -28885,10 +28886,8 @@ def test_oracle_b2c_uninstall_resolved_block_sees_the_complete_mode_sets(
         "Conflict: 1 block (1 unsatisfied)",
     ], result.stdout
     assert "installed at the same time" in result.stderr
-    assert (
-        "Unmerge dev-libs/bconsumer-1.0 to allow the move, or drop dev-libs/bparent from the request."
-        in result.stderr
-    )
+    # The block row and Portage's error block refuse the plan; no second message repeats it.
+    assert "Unmerge" not in result.stderr, result.stderr
 
     # Control (#68 cell d): the consumer is installed but unreachable from
     # any required set, so the retry finds no parent.

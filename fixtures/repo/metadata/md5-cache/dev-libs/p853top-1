@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: || of an arm whose only version is masked and a plain arm
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=|| ( dev-libs/maskedpkg dev-libs/p848alt )
+SLOT=0
+_md5_=01d25af6fa943e0cf3947b57147d698f
