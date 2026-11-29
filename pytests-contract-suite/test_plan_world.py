@@ -497,9 +497,9 @@ def test_777_the_fast_plan_names_the_provider_a_seeded_consumer_holds(mrg_binary
 
 
 def test_777_a_provider_the_plan_moves_is_not_named_as_held(mrg_binary, fixture_env, tmp_path):
-    """Backlog #777, charter property 5: no hold-back line when nothing holds. Root `pull`: the
-    provider goes to 5.44 and the out-of-walk `p573virt` is refused, not rebuilt."""
-    env = _root_766(fixture_env, tmp_path, "pull")
+    """Backlog #777, charter property 5: no hold-back line when nothing holds. Root `prov`: nothing
+    pins the provider, so it goes to 5.44 (since #841 root `pull` holds it: `test_841_*`)."""
+    env = _root_766(fixture_env, tmp_path, "prov")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -530,18 +530,48 @@ def test_827_a_consumer_with_no_route_holds_the_provider_without_a_rebuild(mrg_b
     assert not found, found
 
 
-def test_827_a_provider_the_plan_requires_is_upgraded_and_the_consumer_named(mrg_binary, fixture_env, tmp_path):
-    """Backlog #827, charter property 1. Root `pull`: the world's `p569pull-2` requires
-    `p569prov-5.44`, so the plan installs both and the out-of-walk `p573virt`, which no version
-    can take to 5.44, stays named as a stale binding (not held: nothing keeps the provider)."""
+def test_841_a_provider_the_plan_requires_is_held_and_the_requirer_moves_to_the_older_version(mrg_binary, fixture_env, tmp_path):
+    """Backlog #841 (inverts `test_827_a_provider_the_plan_requires_is_upgraded_*`), charter
+    property 1 and the owner rule of 2026-11-28: the end state of a plan is consistent, no installed
+    package left with an unmet runtime dependency, whatever the user asked. Root `pull`,
+    `mrg --plan-world`: the world's `p569pull-2` requires `p569prov-5.44`, but the out-of-walk
+    `p573virt-1` cannot follow, so the plan installs `p569pull-1` (the older version that accepts
+    5.42), keeps `p569prov` where it is and names the hold. The health checker finds no new failure
+    on the `-v --json` plan. Before: `N p569pull-2` and `U p569prov-5.44` with `p573virt-1` left unmet
+    (`LLM/evidence/02.841/before/pull.health.txt`). Same outcome as the default solver
+    (`test_826_the_default_solver_installs_the_older_version_*`)."""
     env = _root_766(fixture_env, tmp_path, "pull")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
-    assert "[ebuild  N     ] dev-libs/p569pull-2:0" in run.stdout, run.stdout
-    assert "[ebuild     U  ] dev-libs/p569prov-5.44:0 [5.42]" in run.stdout, run.stdout
-    assert "stays at" not in run.stderr, run.stderr
-    assert "dev-libs/p573virt (=dev-libs/p569prov-5.42* not satisfied by dev-libs/p569prov-5.44)" in run.stderr, run.stderr
+    assert "[ebuild  N     ] dev-libs/p569pull-1:0" in run.stdout, run.stdout
+    assert "p569pull-2" not in run.stdout and "p569prov" not in run.stdout, run.stdout
+    assert ("plan-world: dev-libs/p569prov:0 stays at 5.42, not 5.44: =dev-libs/p569prov-5.42* "
+            "required by dev-libs/p573virt-1, which the plan keeps") in run.stderr, run.stderr
+    assert "stale slot-operator binding" not in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend", "-v"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert js.returncode == 0, (js.stdout, js.stderr)
+    doc = hc.parse_json_output(js.stdout)
+    found = [f for f in hc.check_document(doc, tmp_path / "root/var/db/pkg") if f.is_failure and not f.pre_existing]
+    assert not found, found
+
+
+def test_841_a_package_with_no_version_that_accepts_the_hold_is_refused(mrg_binary, fixture_env, tmp_path):
+    """Backlog #841, owner rule 2026-11-28. Root `a826only`, `mrg --plan-world`: `p826only-1` is the
+    only version and needs `p569prov-5.44`, which would leave the out-of-walk `p573virt-1` unmet. The
+    plan prints no rows, exits 1 and names the package, the consumer and the provider, as the default
+    solver does (`test_826_a_package_with_no_consistent_version_is_refused`). Before: a plan that
+    upgraded the provider and left `p573virt-1` unmet."""
+    env = _root_766(fixture_env, tmp_path, "a826only")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert (run.returncode, run.stdout) == (1, ""), (run.stdout, run.stderr)
+    assert run.stderr == (
+        "!!! Cannot install dev-libs/p826only without leaving dev-libs/p573virt-1 unsatisfied: it needs the installed\n"
+        "!!! dev-libs/p569prov and no visible version of dev-libs/p826only works with it.\n"
+        "!!! Unmerge dev-libs/p573virt-1 to allow the move, or drop dev-libs/p826only from the request.\n"
+    ), run.stderr
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -676,6 +706,48 @@ def test_826_a_request_for_the_new_version_ends_in_a_conflict_not_an_unmet_depen
                          capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 1, (run.stdout, run.stderr)
     assert "p573virt-1" in run.stdout + run.stderr, run.stdout
+
+
+_HINT_837 = "emerge --unmerge dev-libs/p573virt"
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_837_a_held_provider_says_the_one_thing_the_user_can_do(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #837, charter property 5 (a message gives the user something to do). Root `a10pin`,
+    `emerge -pv -uD @world`: the provider stays at 5.42 for the route-less `p573virt-1`; both the
+    default solver's skip WARNING and pubgrub's "cannot follow" NOTE now end the provider's block with
+    the one action, unmerging the consumer. Before: the block named the consumer and said nothing
+    about what to do (`LLM/evidence/02.841/before/`)."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a10pin", "@world")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert run.stdout.count(_HINT_837) == 1, run.stdout
+    assert f"  To let it move: {_HINT_837}\n" in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("solver", _SOLVERS_766)
+def test_837_a_provider_nothing_holds_gets_no_hint(emerge_binary, fixture_env, tmp_path, solver):
+    """Backlog #837: only a held provider carries the hint. Root `prov` upgrades the provider, so the
+    output has no `--unmerge` line."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "prov", "@world")
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "--unmerge" not in run.stdout + run.stderr, run.stdout
+
+
+def test_837_the_fast_plan_hold_line_is_followed_by_the_action(mrg_binary, fixture_env, tmp_path):
+    """Backlog #837, charter property 5. Root `a10pin`, `mrg --plan-world`: the line naming the hold
+    is followed by one line with the action; a hold on a consumer the plan rebuilds (root `a10`) has
+    none, since nothing needs unmerging there."""
+    env = _root_766(fixture_env, tmp_path, "a10pin")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    lines = run.stderr.splitlines()
+    assert lines[-1] == "plan-world: to let dev-libs/p569prov:0 move: " + _HINT_837, run.stderr
+    assert "which the plan keeps" in lines[-2], run.stderr
+    env = _root_766(fixture_env, tmp_path / "again", "a10")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert "--unmerge" not in run.stderr, run.stderr
 
 
 @pytest.mark.parametrize("args,root", [
