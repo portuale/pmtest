@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #844 world package with one version only, whose blocker needs the provider moved to 5.44 (blocker on the old provider)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!<dev-libs/p569prov-5.44
+SLOT=0
+_md5_=e63e369ed29322943ea7ee676ae006dd

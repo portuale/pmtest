@@ -1333,16 +1333,22 @@ def test_843_the_fast_plan_chooses_the_or_arm_against_the_held_provider(
 
 
 def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(emerge_binary, fixture_env, tmp_path):
-    """Backlog #838 (the depth-0 rows). Root `pull`, `emerge -pv --update @world` (no `--deep`), default
-    solver: the skip WARNING keeps listing the shared `p569virt-1` among the recorded atoms the new
-    provider conflicts with, as the `||` arm and the binding it records do reject 5.44 (the form Portage
-    prints). The one action it gives names `p573virt`, the only consumer with no route: the hint line
-    never names `p569virt`, and the plan lists `p569pull-1` and no provider or `p569core` row."""
+    """Backlog #838 and #846 (the depth-0 rows), charter "Messages help". Root `pull`, `emerge -pv --update
+    @world` (no `--deep`), default solver: the skip WARNING lists the same recorded atoms as `-uD`. The shared
+    `p569virt-1` is there for its `:0/5.42=` binding, which a rebuild mends, but not for the `=p569prov-5.42*`
+    arm of its `||` menu (the other arm needs no moved package, so the menu holds nothing back): only
+    `p573virt` records that atom. Before #846 the arm row of `p569virt-1` was listed at depth 0 only
+    (`LLM/evidence/02.844/before/`). The one action names `p573virt`, never `p569virt`, and the plan lists
+    `p569pull-1` and no provider or `p569core` row."""
     env = _root_766(fixture_env, tmp_path, "pull")
     run = subprocess.run([str(emerge_binary), "--pretend", "--verbose", "--update", "--getbinpkg=n", "@world"],
                          capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "To let it move: emerge --unmerge dev-libs/p573virt\n" in run.stdout, run.stdout
     assert "--unmerge dev-libs/p569virt" not in run.stdout, run.stdout
+    rows = [l.strip() for l in run.stdout.splitlines() if " required by (" in l]
+    assert any(l.startswith("dev-libs/p569prov:0/5.42= required by (dev-libs/p569virt-1") for l in rows), rows
+    arm_rows = [l for l in rows if l.startswith("=dev-libs/p569prov-5.42*")]
+    assert len(arm_rows) == 1 and "(dev-libs/p573virt-1" in arm_rows[0], rows
     built = _built_838(run)
     assert "dev-libs/p569pull-1" in built and not any(p.startswith(("dev-libs/p569prov", "dev-libs/p569core")) for p in built), built
