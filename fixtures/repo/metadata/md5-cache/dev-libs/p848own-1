@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 dependency-only blocker owner, older version without the blocker
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=5ef1863ecf59a945d4366a8b92b7aae8

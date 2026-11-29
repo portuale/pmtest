@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 world package with a || of an owner and an alternative
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=|| ( dev-libs/p848blk dev-libs/p848alt )
+SLOT=0
+_md5_=c0841e560e25d9124707a41b65b53916

@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 second arm of a ||, no blocker
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=a87285c343dafdf31392fc2869414aac

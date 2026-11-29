@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 blocker owner (blocks the old provider), first arm of a ||
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!<dev-libs/p569prov-5.44
+SLOT=0
+_md5_=8a17559ca95eb1ad764f02a1a3129158

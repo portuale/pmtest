@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 world package that needs a blocker owner as a plain dependency
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p848own
+SLOT=0
+_md5_=e1c5c9e7e547b85916eed7d260f287e6

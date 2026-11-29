@@ -26,7 +26,7 @@ def test_plan_world_update_says_on_stderr_what_it_did_not_check(mrg_binary, fixt
     assert run.returncode == 0, run.stderr
     assert run.stderr == (
         "plan-world: 4 to install (4 builds including 0 bootstrap), order depend\n"
-        "not checked: blockers, REQUIRED_USE, slot conflicts, USE rebuilds; "
+        "not checked: blockers of installed packages, REQUIRED_USE, slot conflicts, USE rebuilds; "
         "run 'mrg -puDN @world' for the full plan\n"
     )
     assert run.stdout.splitlines() == [
@@ -61,7 +61,7 @@ def test_plan_world_emptytree_lists_every_reached_slot_and_names_its_full_plan(m
     assert all(r.startswith("[ebuild") for r in rows)
     assert run.stderr == (
         f"plan-world: {len(rows)} to install ({len(rows)} builds including 0 bootstrap), order depend\n"
-        "not checked: blockers, REQUIRED_USE, slot conflicts; "
+        "not checked: blockers of installed packages, REQUIRED_USE, slot conflicts; "
         "run 'mrg -pe @world' for the full plan\n"
     )
 
@@ -215,6 +215,15 @@ _ROOTS_766 = {
              [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p844bd-1", "", "dev-libs/p573virt")]),
     "b44b": (["dev-libs/p844blk", "dev-libs/p844bd"],
              [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p844bd-1", "", "dev-libs/p573virt")]),
+    # #848: the blocker owner is reached through a `||` (`or848`, `or848r`: first arm `p848blk`, second
+    # `p848alt`) or only as a plain dependency of a world package (`dp848`: `p848own-2` blocks and
+    # `-1` does not; `dpx848`: the dependent needs `>=p848own-2`). The consumer `p573virt-1` is kept by
+    # the world in `or848`, `dp848` and `dpx848`, and outside it in `or848r`.
+    "or848": (["dev-libs/p848top", "dev-libs/p573virt"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "or848r": (["dev-libs/p848top"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "dp848": (["dev-libs/p848dep", "dev-libs/p573virt"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "dpx848": (["dev-libs/p848depx", "dev-libs/p573virt"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "dpr848": (["dev-libs/p848dep"], [("dev-libs/p573virt-1", _PIN_766, "")]),
 }
 
 
@@ -1251,14 +1260,19 @@ def test_838_a_blocker_that_needs_the_old_provider_is_refused_or_holds_it(
 ):
     """Backlog #838. Root `old`: the world's `p838old-1` has `!>=p569prov-5.44` and the provider is in the
     world, so the move and the blocker meet: both solvers refuse (rc 1, the unsatisfied block), which is a
-    consistent end state; the fast plan does not check blockers. Root `oldc` adds the pinned
+    consistent end state, and so does the fast plan since #845. Root `oldc` adds the pinned
     `p573virt-1`: the provider stays at 5.42, `p838old-1` installs, and all three plans are clean. Already
     right before #838; mutation, run once: `!>=p569prov-5.50` in the ebuild makes `old` plan with rc 0."""
     for name, rc in (("old", 1), ("oldc", 0)):
         plans = _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path / name, name)
         for label, text, js, vdb in plans:
             if label == "fast":
-                assert "p838old-1" in text.stdout, text.stdout
+                # Since #845 the fast plan applies the blocker rule too: it refuses `old` as well.
+                if rc:
+                    assert text.returncode == 1 and text.stdout == "", (text.stdout, text.stderr)
+                    assert "Cannot install dev-libs/p838old-1" in text.stderr, text.stderr
+                else:
+                    assert "p838old-1" in text.stdout, text.stdout
                 continue
             assert text.returncode == rc, (name, label, text.stdout, text.stderr)
             assert _new_failures_838(js, vdb) == [], (name, label)
@@ -1372,7 +1386,7 @@ def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(e
 # 2026-11-29 (the end state of a plan is consistent). When a blocker unmerges `p569prov-5.42` and the
 # installed consumers `p573virt-1` / `p569virt-1` still need it: a consumer a `--depclean` removes
 # anyway is unmerged in the same run, before what it needs; one it keeps makes the plan take the
-# blocker owner's older version, else refuse naming the consumer and `emerge --unmerge`. Portage's
+# blocker owner's older version, else refuse in the form of the hold message (#847). Portage's
 # own plan for `blk` unmerges the provider only and leaves both consumers unmet (it differs on
 # purpose). Health: `health_checker.py --vdb` on the `--json` plan has no new failure.
 
@@ -1435,11 +1449,130 @@ def test_844_a_kept_consumer_with_no_older_owner_is_refused_naming_the_action(
         emerge_binary, fixture_env, tmp_path, solver, root, depth):
     """Backlog #844, owner rule of 2026-11-29. Roots `b44w` and `b44b`: the blocker owner has one
     version only and a `--depclean` keeps `p573virt-1`, so the plan is refused (rc 1, the unresolved
-    block) and the message names the consumer and the one action, `emerge --unmerge`."""
+    block) and the message names the consumer and the action in the form of the hold message (#847)."""
     run = _run_844(emerge_binary, fixture_env, tmp_path, solver, root, depth)
     assert run.returncode == 1, (run.stdout, run.stderr)
     assert "[blocks B" in run.stdout, run.stdout
     assert "Cannot install dev-libs/p844blk-1" in run.stderr, run.stderr
     assert "dev-libs/p573virt-1" in run.stderr, run.stderr
-    assert "Run: emerge --unmerge dev-libs/p573virt" in run.stderr, run.stderr
+    assert ("Unmerge dev-libs/p573virt-1 to allow the move, or drop dev-libs/p844blk from the request."
+            in run.stderr), run.stderr
     assert not [r for r in _plan_rows_844(run.stdout) if r[0] == "uninstall"], run.stdout
+
+
+# --- backlog #845, #849: the blocker rule on the fast plan, judged by the health checker ----------
+# Expected behaviour: charter property 1 and the owner rule of 2026-11-29 (the end state of a plan is
+# consistent). `health_checker.py --vdb` runs on the `-v --json` plan of each planner (the two
+# solvers and `mrg --plan-world`) over the roots of `LLM/evidence/02.838/mkroots.sh` and
+# `LLM/evidence/02.844/mkroots.sh`; a refused plan is judged consistent. Captures: `LLM/evidence/02.845/`.
+
+_BLOCKER_ROOTS_845 = [
+    # (root, exit code of every planner)
+    pytest.param("blk", 0, id="blk-removable-consumers-unmerged"),
+    pytest.param("b44", 0, id="b44-single-owner-removable-consumers"),
+    pytest.param("blkw", 0, id="blkw-world-consumer-older-owner"),
+    pytest.param("blkb", 0, id="blkb-build-edge-consumer-older-owner"),
+    pytest.param("b44w", 1, id="b44w-world-consumer-refused"),
+    pytest.param("b44b", 1, id="b44b-build-edge-consumer-refused"),
+    pytest.param("old", 1, id="old-blocker-matches-a-planned-row"),
+    pytest.param("oldc", 0, id="oldc-provider-held-owner-installs"),
+]
+
+
+@pytest.mark.parametrize("root, rc", _BLOCKER_ROOTS_845)
+def test_849_the_health_checker_finds_no_unmet_dependency_on_the_blocker_roots(
+        mrg_binary, emerge_binary, fixture_env, tmp_path, root, rc):
+    """Backlog #849 and #845, charter property 1 verified by a program. On every root where a
+    blocker meets an installed consumer, each planner either refuses (exit 1) or plans something
+    `health_checker.py --vdb` finds no new failure in. Before #845 the fast plan listed the owner
+    next to the provider it blocks on `blk`, `b44`, `blkw`, `blkb` and `old` (a new `blocker`
+    failure); the solvers were fixed by #844."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
+        assert text.returncode == rc, (root, label, text.stdout, text.stderr)
+        if label == "fast" and rc:
+            assert text.stdout == "" and "!!! Cannot install" in text.stderr, (text.stdout, text.stderr)
+            continue
+        assert _new_failures_838(js, vdb) == [], (root, label)
+
+
+def test_845_the_fast_plan_unmerges_the_consumers_a_depclean_removes_before_what_they_need(
+        mrg_binary, fixture_env, tmp_path):
+    """Backlog #845, owner rule of 2026-11-29. Root `blk`: `p838blk-2` blocks `p569prov-5.42`,
+    `p573virt-1` and `p569virt-1` need it and a depclean removes both, so the plan lists three
+    `[uninstall     ]` rows after the builds, the provider last; the `--json` plan carries them as
+    `uninstall` entries and no longer keeps them."""
+    env = _root_766(fixture_env, tmp_path, "blk")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = [line for line in run.stdout.splitlines() if "uninstall" in line]
+    assert sorted(rows) == [
+        "[uninstall     ] dev-libs/p569prov-5.42:0",
+        "[uninstall     ] dev-libs/p569virt-1:0",
+        "[uninstall     ] dev-libs/p573virt-1:0",
+    ], run.stdout
+    assert rows[-1].endswith("p569prov-5.42:0"), rows
+    assert run.stdout.splitlines()[-3:] == rows, run.stdout
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    doc = hc.parse_json_output(js.stdout)
+    gone = sorted(e["package"] for e in doc["entries"] if e["outcome"] == "uninstall")
+    assert gone == ["p569prov", "p569virt", "p573virt"], gone
+    assert not [k for k in doc["kept"] if k["package"] in gone], doc["kept"]
+
+
+def test_845_the_fast_plan_takes_the_older_owner_for_a_kept_consumer(mrg_binary, fixture_env, tmp_path):
+    """Backlog #845. Root `blkw`: a depclean keeps `p573virt-1` (it is in the world), so the plan
+    moves `p838blk` to its older `-1`, which has no blocker, and unmerges nothing."""
+    env = _root_766(fixture_env, tmp_path, "blkw")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "[ebuild  N     ] dev-libs/p838blk-1:0" in run.stdout, run.stdout
+    assert "p838blk-2" not in run.stdout and "uninstall" not in run.stdout, run.stdout
+
+
+def test_845_the_fast_plan_refuses_a_kept_consumer_with_no_older_owner(mrg_binary, fixture_env, tmp_path):
+    """Backlog #845. Root `b44w`: `p844blk` has one version and a depclean keeps `p573virt-1`: exit 1,
+    no rows, and the message names the owner, the provider, the consumer and the one action."""
+    env = _root_766(fixture_env, tmp_path, "b44w")
+    run = subprocess.run([str(mrg_binary), "--plan-world"], capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 1 and run.stdout == "", (run.stdout, run.stderr)
+    for text in ("Cannot install dev-libs/p844blk-1", "dev-libs/p569prov-5.42", "dev-libs/p573virt-1",
+                 "Unmerge dev-libs/p573virt-1 to allow the move, or drop dev-libs/p844blk from the request."):
+        assert text in run.stderr, run.stderr
+
+
+# --- backlog #848: the older-owner retry through a `||` and through a plain dependency -------------
+# Expected behaviour: charter property 1 and the owner rule of 2026-11-29 (a kept consumer is never
+# left unmet: take another owner version or `||` arm, else refuse), judged by `health_checker.py --vdb`.
+# Roots (`LLM/evidence/02.845/mkroots.sh`, fixtures `p848*`): the blocker owner is the first arm of a `||`
+# (`or848`: consumer in the world; `or848r`: consumer outside it) or only a dependency of a world
+# package (`dp848`: older `p848own-1` has no blocker; `dpx848`: the dependent needs `>=p848own-2`;
+# `dpr848`: consumer outside the world).
+
+@pytest.mark.parametrize("root, rc, built, not_built, uninstalls", [
+    pytest.param("or848", 0, "p848alt-1", "p848blk-1", 0, id="or-second-arm-replaces-the-owner"),
+    pytest.param("or848r", 0, "p848blk-1", "p848alt-1", 3, id="or-removable-consumers-unmerged"),
+    pytest.param("dp848", 0, "p848own-1", "p848own-2", 0, id="dependency-owner-older-version"),
+    pytest.param("dpx848", 1, None, None, 0, id="dependency-owner-no-older-version-refused"),
+    pytest.param("dpr848", 0, "p848own-2", "p848own-1", 3, id="dependency-owner-removable-consumers"),
+])
+def test_848_the_older_owner_retry_follows_an_or_arm_and_a_dependency_owner(
+        mrg_binary, emerge_binary, fixture_env, tmp_path, root, rc, built, not_built, uninstalls):
+    """Backlog #848. All three planners agree on every root: the first arm of a `||` whose owner
+    blocks a provider a kept consumer needs gives way to the second arm (pubgrub used to plan the
+    dependent with no arm at all when every version of the first arm was masked); an owner reached
+    only as a dependency moves to its older version, or the plan is refused when the dependent needs
+    the newer one; a consumer outside the world is unmerged instead. No new health failure."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
+        assert text.returncode == rc, (label, text.stdout, text.stderr)
+        if rc:
+            assert label == "fast" and text.stdout == "" or "[blocks" in text.stdout, (label, text.stdout)
+            continue
+        names = {c.split("/")[-1] for c in _built_838(text)}
+        assert built in {n.split(":")[0] for n in names}, (label, names)
+        assert not_built not in {n.split(":")[0] for n in names}, (label, names)
+        assert len([line for line in text.stdout.splitlines() if line.startswith("[uninstall")]) == uninstalls, \
+            (label, text.stdout)
+        assert _new_failures_838(js, vdb) == [], (root, label)

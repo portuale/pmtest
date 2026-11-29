@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #848 dependency-only blocker owner, newer version that blocks the old provider
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!<dev-libs/p569prov-5.44
+SLOT=0
+_md5_=7ed01ce118233c88f6a69b972d2ee0d5
