@@ -92,16 +92,24 @@ def test_dispatch_via_symlink_emerge(portuale_binary, tmp_path):
     assert strip_pretend_preamble(result.stdout).strip() == f'[ebuild  N     ] dev-libs/newpkg-1.0 to {FIXTURES_ROOT}'
 
 
+RPM_REFUSAL = (
+    "ebuild: rpm is not supported by portuale (no rpmbuild integration); "
+    "use \"package\" for a binary package\n"
+)
+
+
 def test_dispatch_via_symlink_ebuild(portuale_binary, tmp_path):
     ebuild_link = tmp_path / "ebuild"
     ebuild_link.symlink_to(portuale_binary)
     result = subprocess.run(
-        [str(ebuild_link), "foo-1.0.ebuild", "clean"],
+        [str(ebuild_link), "foo-1.0.ebuild", "rpm"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    assert "ebuild: dry run" in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == RPM_REFUSAL
 
 
 def test_dispatch_via_path_lookup_by_bare_name(portuale_binary, tmp_path):
@@ -131,12 +139,14 @@ def test_explicit_arg_fallback_dispatch(portuale_binary):
     via an explicit first argument, busybox-style, so it's testable and
     usable without setting up symlinks."""
     result = subprocess.run(
-        [str(portuale_binary), "ebuild", "foo-1.0.ebuild", "clean"],
+        [str(portuale_binary), "ebuild", "foo-1.0.ebuild", "rpm"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    assert "ebuild: dry run" in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == RPM_REFUSAL
 
 
 def test_no_applet_prints_the_applet_list(portuale_binary):
@@ -1871,17 +1881,24 @@ def test_ebuild_install_phase_sees_config_derived_use(ebuild_binary, tmp_path):
     assert flags.read_text() == "CFLAGS=-O9 -pipe-standalone\nMAKEOPTS=-j9\n"
 
 
-def test_ebuild_accepts_multiple_real_commands(ebuild_binary):
-    """Real ebuild invocations commonly chain several phases in one call
-    (e.g. "clean compile install") -- all still just recognized, still a
-    no-op stub."""
+def test_ebuild_refuses_the_whole_list_when_one_command_is_refused(ebuild_binary, tmp_path):
+    """One refused command in a list refuses the whole list before anything
+    runs (portuale design; Portage's bin/ebuild would run `compile` first
+    and fail later): rpm is refused by name and `compile` leaves no build
+    directory behind."""
+    portage_tmpdir = tmp_path / "tmp"
+    portage_tmpdir.mkdir()
     result = subprocess.run(
-        [str(ebuild_binary), "foo-1.0.ebuild", "clean", "compile", "install"],
+        [str(ebuild_binary), "foo-1.0.ebuild", "compile", "rpm"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
+        env={**os.environ, "PORTAGE_TMPDIR": str(portage_tmpdir)},
     )
-    assert "ebuild: dry run" in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == RPM_REFUSAL
+    assert list(portage_tmpdir.iterdir()) == []
 
 
 def test_ebuild_accepts_a_real_value_option_without_misreading_its_value(ebuild_binary):
@@ -1889,24 +1906,26 @@ def test_ebuild_accepts_a_real_value_option_without_misreading_its_value(ebuild_
     bin/ebuild's own argparse setup) -- its value ("y") must not be
     misinterpreted as the ebuild file or an extra command."""
     result = subprocess.run(
-        [str(ebuild_binary), "--color", "y", "foo-1.0.ebuild", "clean"],
+        [str(ebuild_binary), "--color", "y", "foo-1.0.ebuild", "rpm"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    assert "ebuild: dry run" in result.stdout
-    assert 'ebuild file: "foo-1.0.ebuild"' in result.stdout
-    assert 'commands: ["clean"]' in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == RPM_REFUSAL
 
 
 def test_ebuild_accepts_the_inline_equals_form_of_a_value_option(ebuild_binary):
     result = subprocess.run(
-        [str(ebuild_binary), "--color=y", "foo-1.0.ebuild", "clean"],
+        [str(ebuild_binary), "--color=y", "foo-1.0.ebuild", "rpm"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    assert "ebuild: dry run" in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == RPM_REFUSAL
 
 
 def test_ebuild_rejects_an_unrecognized_option(ebuild_binary):
@@ -2019,24 +2038,20 @@ def test_ebuild_help_wins_unconditionally_regardless_of_position_or_other_args(
         ), args
 
 
-def test_ebuild_version_is_recognized_but_not_specially_implemented(ebuild_binary):
-    """--version is deliberately NOT specially implemented -- see
-    ebuild_options.rs's own doc comment: Portage bin/ebuild's own
-    portage.VERSION is derived live via "git describe" for a
-    from-source checkout (exactly what this repo is), not a static
-    string, so printing a real version was ruled out. It's still a real,
-    recognized ebuild option like the other five, though -- ebuild.rs's
-    own stub treats every declared option uniformly (accepted, no
-    special behavior), unlike emerge's own CLI, which explicitly rejects
-    every merely-recognized-but-unimplemented option by name."""
+def test_ebuild_version_is_refused_by_name(ebuild_binary):
+    """--version is recognized and refused by name: portuale's ebuild has
+    no Portage version to report (rc 1, nothing on stdout)."""
     result = subprocess.run(
         [str(ebuild_binary), "--version", "foo-1.0.ebuild", "clean"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert result.returncode == 0
-    assert "ebuild: dry run" in result.stdout
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "ebuild: --version is not supported: portuale ebuild reports no Portage version\n"
+    )
 
 
 def test_ebuild_debug_flag_enables_real_set_x_tracing(ebuild_binary, tmp_path):
@@ -13903,3 +13918,59 @@ def test_ebuild_merge_no_iuse_runs_post_install_qa_without_ebuild_phase(
     assert r.returncode == 0, r.stderr
     assert (root / "var/db/pkg/app-misc/noiuseqa-1.0/CONTENTS").is_file()
     assert (root / "usr/share/noiuseqa/hi").is_file()
+
+
+def _fixture_ebuild(rel):
+    return str(Path(__file__).resolve().parent.parent / "fixtures" / rel)
+
+
+def test_ebuild_clean_removes_the_build_dir(ebuild_binary, tmp_path):
+    """`unpack clean` in one list runs both: the build tree and its empty
+    parents are gone afterwards (Portage EbuildBuildDir.async_unlock removes
+    the empty category; portuale also removes the empty portage/ dir)."""
+    result = subprocess.run(
+        [str(ebuild_binary), _fixture_ebuild("repo/dev-libs/phasepkg/phasepkg-1.0.ebuild"), "unpack", "clean"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PORTAGE_TMPDIR": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_ebuild_help_prints_portage_help_text(ebuild_binary, tmp_path):
+    """The vendored bin/phase-functions.sh __dyn_help text, as Portage prints it."""
+    result = subprocess.run(
+        [str(ebuild_binary), _fixture_ebuild("repo/dev-libs/phasepkg/phasepkg-1.0.ebuild"), "help"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PORTAGE_TMPDIR": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "How to use the ebuild command:" in result.stdout
+    assert "  clean       : clean up all source and temporary files" in result.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_ebuild_fetchall_fetches_the_use_conditional_file_too(ebuild_binary, tmp_path):
+    """Portage doebuild.py:980-982: fetchall = every SRC_URI file whatever USE;
+    plain fetch gets only the USE set."""
+    mirror = Path(__file__).resolve().parent.parent / "fixtures" / "distfiles"
+    ebuild = _fixture_ebuild("repo/dev-libs/p863fetch/p863fetch-1.0.ebuild")
+    env = {**os.environ, "PORTAGE_TMPDIR": str(tmp_path), "GENTOO_MIRRORS": str(mirror)}
+    for command, expected in (
+        ("fetch", ["p863-a-1.0.tar.gz"]),
+        ("fetchall", ["p863-a-1.0.tar.gz", "p863-b-1.0.tar.gz"]),
+    ):
+        distdir = tmp_path / command
+        result = subprocess.run(
+            [str(ebuild_binary), ebuild, command],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**env, "DISTDIR": str(distdir)},
+        )
+        assert result.returncode == 0, result.stderr
+        assert sorted(p.name for p in distdir.iterdir()) == expected
