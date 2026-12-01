@@ -6,12 +6,12 @@
 # Official Gentoo disk image this bed is built on (spike/REPORT.md).
 # The timestamp is a first-class pin like DATESTART: re-validate
 # (L0 + L1, container and VM) on every bump.
-IMAGE_TS=20260913T163055Z
+IMAGE_TS=20261129T170102Z
 DI_BASE_URL=https://distfiles.gentoo.org/releases/amd64/autobuilds/${IMAGE_TS}
 DI_FILE=di-amd64-cloudinit-${IMAGE_TS}.qcow2
 # sha256 of the image (from the clearsigned .sha256 file, verified
 # against the Gentoo releng key at download time).
-DI_SHA256=e6f3b41e5a9cb626fd1b75ccdccee992f6f7e8935e051da37fcb853124b0120a
+DI_SHA256=f751c3b9a0a91ac21460ecec0f06d5d6c6bcc433945f130e17bbebcdd7f34abe
 
 # In-guest repo pins: same commits the container bed tests against.
 declare -a VM_REPOS=( gentoo buildovl )

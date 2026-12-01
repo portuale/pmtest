@@ -41,8 +41,8 @@ cleanup_build() {  # best-effort teardown of the build domain (golden kept)
 # --- 1. download + verify ----------------------------------------------
 if [ ! -f "$BASE" ]; then
   echo ">>> downloading $DI_FILE"
-  curl -sS -o "$BASE" "$DI_BASE_URL/$DI_FILE"
-  curl -sS -o "$BASE.sha256" "$DI_BASE_URL/$DI_FILE.sha256"
+  curl -fsS -o "$BASE" "$DI_BASE_URL/$DI_FILE"
+  curl -fsS -o "$BASE.sha256" "$DI_BASE_URL/$DI_FILE.sha256"
   gpg --keyserver hkps://keys.gentoo.org --recv-keys \
     534E4209AB49EEE1C19D96162C44695DB9F6043D 2>&1 | tail -n 1 || true
   gpg --verify "$BASE.sha256" || { echo "!!! signature FAILED" >&2; exit 2; }
