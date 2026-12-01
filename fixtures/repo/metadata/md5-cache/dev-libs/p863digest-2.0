@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture: ebuild digest/manifest, two versions sharing one distfile
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+SRC_URI=p863-a-1.0.tar.gz p863-c-2.0.tar.gz
+_md5_=d47586db227fda391e596df76af03111

@@ -13974,3 +13974,63 @@ def test_ebuild_fetchall_fetches_the_use_conditional_file_too(ebuild_binary, tmp
         )
         assert result.returncode == 0, result.stderr
         assert sorted(p.name for p in distdir.iterdir()) == expected
+
+
+def _digest_scratch_repo(tmp_path, layout):
+    """A scratch repo with the fixture package dev-libs/p863digest (no Manifest)."""
+    fixtures = Path(__file__).resolve().parent.parent / "fixtures"
+    repo = tmp_path / "repo"
+    cache = repo / "metadata/md5-cache/dev-libs"
+    cache.mkdir(parents=True)
+    (repo / "profiles").mkdir()
+    (repo / "metadata/layout.conf").write_text(layout)
+    (repo / "profiles/repo_name").write_text("p863scratch\n")
+    (repo / "profiles/categories").write_text("dev-libs\n")
+    for version in ("1.0", "2.0"):
+        shutil.copy(fixtures / f"repo/metadata/md5-cache/dev-libs/p863digest-{version}", cache)
+    shutil.copytree(fixtures / "repo/dev-libs/p863digest", repo / "dev-libs/p863digest")
+    return repo, fixtures
+
+
+@pytest.mark.parametrize(
+    "kind,layout",
+    [("thin", "thin-manifests = true\n"), ("thick", "profile-formats = portage-2\n")],
+)
+@pytest.mark.parametrize("command", ["digest", "manifest"])
+def test_ebuild_digest_creates_the_manifest_portage_wrote(ebuild_binary, tmp_path, kind, layout, command):
+    """digest and manifest are one command. The expected Manifest is what host
+    Portage 3.0.83 wrote for the same package (fixtures/digest-expected, captured
+    by LLM/evidence/02.863/s0-portage-run.sh): hash names sorted, entries sorted by
+    type then name; thin repos get DIST lines only."""
+    repo, fixtures = _digest_scratch_repo(tmp_path, layout)
+    ebuild = repo / "dev-libs/p863digest/p863digest-1.0.ebuild"
+    result = subprocess.run(
+        [str(ebuild_binary), str(ebuild), command],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PORTAGE_TMPDIR": str(tmp_path),
+            "DISTDIR": str(tmp_path / "distdir"),
+            "GENTOO_MIRRORS": str(fixtures / "distfiles"),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert f">>> Creating Manifest for {ebuild.parent}\n" in result.stdout
+    expected = (fixtures / f"digest-expected/{kind}.Manifest").read_text()
+    assert (ebuild.parent / "Manifest").read_text() == expected
+
+
+def test_ebuild_skip_manifest_with_digest_is_refused(ebuild_binary):
+    result = subprocess.run(
+        [str(ebuild_binary), "--skip-manifest", "foo-1.0.ebuild", "digest"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "ebuild: --skip-manifest has no meaning with digest/manifest; use --force to replace entries\n"
+    )
