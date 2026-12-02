@@ -3212,6 +3212,10 @@ CASES = [
     # merge time, never at pretend time, so resolution stays rc 0 and
     # the abort itself is pinned by a real merge below (test_947_*).
     ("#947: a thick package with an unverifiable tree still resolves (the GLEP 74 tree check fires at merge, not at pretend, rc 0)", ["--pretend", "dev-libs/treecheckabort"], 0),
+    # #948: the digest refresh fires at phase time, never at pretend time,
+    # so the stale-tree package resolves like any other (rc 0); the
+    # refresh itself is pinned by the ebuild run below (test_948_*).
+    ("#948: a thick package with a stale-but-refreshable tree still resolves (the FEATURES=digest refresh fires at phase time, never at pretend, rc 0)", ["--pretend", "dev-libs/treecheckabort"], 0),
 ]
 
 

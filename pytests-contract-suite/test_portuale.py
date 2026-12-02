@@ -4104,6 +4104,58 @@ def test_emerge_thick_manifest_unlisted_file_aborts_before_setup(emerge_binary, 
     assert not (root / "var/db/pkg/dev-libs/treecheckabort-1.0").exists()
 
 
+def test_ebuild_features_digest_refreshes_a_stale_ebuild_before_setup(ebuild_binary, tmp_path):
+    """#948: with FEATURES=digest a stale ebuild entry is rewritten from
+    disk before the phase, so setup runs where it aborted without the
+    feature. Host Portage 3.0.83 rewrites EBUILD/AUX/MISC entries from
+    disk on the same hook, keeps a same-size stale DIST under
+    assume-digests, and prints `>>> Creating Manifest` even when the
+    rewrite is a no-op (LLM/evidence/02.948/README.md). The
+    rewrite-then-verify order means the phase never uses an unverified
+    file, which is what keeps the merged package the resolved one
+    (charter property 1)."""
+    repo, fixtures = _digest_scratch_repo(tmp_path, "profile-formats = portage-2\n")
+    ebuild = repo / "dev-libs/p863digest/p863digest-1.0.ebuild"
+    (tmp_path / "tmp").mkdir()
+    env = {
+        **os.environ,
+        "PORTAGE_TMPDIR": str(tmp_path / "tmp"),
+        "DISTDIR": str(tmp_path / "distdir"),
+        "GENTOO_MIRRORS": str(fixtures / "distfiles"),
+    }
+    baseline = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "digest"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert baseline.returncode == 0, baseline.stderr
+    manifest = ebuild.parent / "Manifest"
+    before = manifest.read_bytes()
+    ebuild.write_text(ebuild.read_text() + "# stale\n")
+    off = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "setup"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert off.returncode == 1, off.stderr
+    assert manifest.read_bytes() == before
+    on = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "setup"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**env, "FEATURES": "digest"},
+    )
+    assert on.returncode == 0, on.stderr
+    assert ">>> Creating Manifest" in on.stdout
+    assert manifest.read_bytes() != before
+    assert "EBUILD p863digest-1.0.ebuild" in manifest.read_text()
+
+
 def test_emerge_source_merge_writes_only_the_vdb_aux_files_with_values(
     emerge_binary, tmp_path
 ):
