@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+<maintainer type="person">
+<email>portuale@example.invalid</email>
+<name>Portuale Fixture</name>
+</maintainer>
+<longdescription>
+Control package for the GLEP 74 tree check: every tree file is listed
+in the Manifest, so the merge proceeds.
+</longdescription>
+</pkgmetadata>

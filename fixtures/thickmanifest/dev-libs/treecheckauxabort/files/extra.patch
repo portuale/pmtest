@@ -1,0 +1,2 @@
+This file was added after `ebuild digest` ran, so the Manifest does
+not list it and the GLEP 74 tree check aborts the merge (rule 3).

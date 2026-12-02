@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: GLEP 74 tree-check MISC abort (metadata.xml added after digest, unlisted)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=a47100857440630d253cf5c4da1a3979

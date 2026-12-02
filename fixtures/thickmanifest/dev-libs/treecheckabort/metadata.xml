@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+<maintainer type="person">
+<email>portuale@example.invalid</email>
+<name>Portuale Fixture</name>
+</maintainer>
+<longdescription>
+MISC-abort package for the GLEP 74 tree check: this metadata.xml was
+added after `ebuild digest` ran, so it is not listed in the Manifest
+and the merge aborts before pkg_setup.
+</longdescription>
+</pkgmetadata>

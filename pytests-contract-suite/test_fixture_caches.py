@@ -34,6 +34,7 @@ FIXTURE_ROOTS = [
         "repo-341",
         "repo-348",
         "repo-p571",
+        "thickmanifest",
     )
 ] + [REPO_ROOT / "differential-test-bed" / "images" / "overlay" / "porttest"]
 

@@ -4067,6 +4067,43 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
     assert result.stderr == ""
 
 
+def test_emerge_thick_manifest_unlisted_file_aborts_before_setup(emerge_binary, tmp_path):
+    """GLEP 74 rule 3 on the merge path (#947 S2): a source merge from a
+    thick repository whose package directory holds a file the Manifest
+    does not list fails with rc 1 before any build phase runs. The
+    fixture is the dedicated thick repo (`fixtures/thickmanifest`,
+    deliberately not thinned like every other fixture repo -- owner
+    decision 2026-12-02): `dev-libs/treecheckabort` carries a
+    post-digest `metadata.xml`, so the check fires on it. The resolver
+    itself is unaffected (the shared CASES row pins the rc-0 pretend);
+    only the merge aborts: `>>> Emerging` prints, `>>> Installing`
+    never does, and no vdb entry lands."""
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmpdir")
+    result = subprocess.run(
+        [str(emerge_binary), "--oneshot", "dev-libs/treecheckabort"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        f">>> Emerging (1 of 1) dev-libs/treecheckabort-1.0::thickmanifest for {root}"
+        in result.stdout
+    )
+    # The build died in the tree check, so Portage queues no merge.
+    assert ">>> Installing" not in result.stdout
+    assert "not listed in the Manifest" in (result.stdout + result.stderr)
+    assert "metadata.xml" in (result.stdout + result.stderr)
+    assert not (root / "var/db/pkg/dev-libs/treecheckabort-1.0").exists()
+
+
 def test_emerge_source_merge_writes_only_the_vdb_aux_files_with_values(
     emerge_binary, tmp_path
 ):

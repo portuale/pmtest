@@ -3207,6 +3207,11 @@ CASES = [
     ("#753: the owner's USE-conditional build-time pair bootstraps to three rows (boot with USE=-useboh, the middle, the definitive rebuild; charter 2a, rc 0)", ["--pretend", "dev-libs/w753pkgnew", "dev-libs/w753otherpkg"], 0),
     ("#761: an upgrade leaves an installed consumer whose recorded =pin forbids it stale, and says so (charter property 5, rc 0)", ["--pretend", "--update", "dev-libs/p569prov"], 0),
     ("#765: --solver=pubgrub names the same stale binding as the default solver (#761; charter property 5, rc 0)", ["--solver=pubgrub", "--pretend", "--update", "dev-libs/p569prov"], 0),
+    # #947 S2: the dedicated thick fixture (`fixtures/thickmanifest`)
+    # resolves like any other package: the GLEP 74 tree check fires at
+    # merge time, never at pretend time, so resolution stays rc 0 and
+    # the abort itself is pinned by a real merge below (test_947_*).
+    ("#947: a thick package with an unverifiable tree still resolves (the GLEP 74 tree check fires at merge, not at pretend, rc 0)", ["--pretend", "dev-libs/treecheckabort"], 0),
 ]
 
 
