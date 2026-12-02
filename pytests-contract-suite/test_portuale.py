@@ -14034,3 +14034,165 @@ def test_ebuild_skip_manifest_with_digest_is_refused(ebuild_binary):
     assert result.stderr == (
         "ebuild: --skip-manifest has no meaning with digest/manifest; use --force to replace entries\n"
     )
+
+
+MANIFEST_SIGNED_ROOT = Path(__file__).resolve().parent.parent / "fixtures" / "manifest-signed"
+
+
+def _clearsigned_manifest_body(text):
+    """The cleartext entries of a clearsigned Manifest: the armor and the
+    `Hash:` header are dropped, so the body compares with a plain Manifest."""
+    header = "-----BEGIN PGP SIGNED MESSAGE-----\n"
+    assert text.startswith(header), text[:80]
+    hash_header, separator, rest = text[len(header) :].partition("\n\n")
+    assert separator and hash_header.startswith("Hash: "), hash_header
+    body, _, _ = rest.partition("-----BEGIN PGP SIGNATURE-----")
+    return body
+
+
+def _gpg_key_in(home):
+    """A throwaway RSA signing key in `home` (no passphrase, no agent), as
+    `gpg --gen-key` with `%no-protection`; returns its fingerprint."""
+    home.mkdir(mode=0o700)
+    params = home.parent / "gen-params"
+    params.write_text(
+        "Key-Type: RSA\nKey-Length: 2048\n"
+        "Name-Real: Portuale Contract Test\n"
+        "Name-Email: portuale-944-contract@example.invalid\n"
+        "Expire-Date: 0\n%no-protection\n%commit\n"
+    )
+    generated = subprocess.run(
+        [
+            "gpg", "--batch", "--pinentry-mode", "loopback",
+            "--homedir", str(home), "--gen-key", str(params),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert generated.returncode == 0, generated.stderr
+    listed = subprocess.run(
+        [
+            "gpg", "--batch", "--homedir", str(home),
+            "--with-colons", "--list-keys", "portuale-944-contract@example.invalid",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert listed.returncode == 0, listed.stderr
+    fingerprints = [
+        line.split(":")[9]
+        for line in listed.stdout.splitlines()
+        if line.startswith("fpr:") and len(line.split(":")[9]) == 40
+    ]
+    assert fingerprints, listed.stdout
+    return fingerprints[0]
+
+
+def test_signed_manifest_bytes_portage_wrote_verify_with_the_pinned_key(tmp_path):
+    """GLEP 74 signed Manifest, cross-implementation bytes: this file is what
+    host Portage 3.0.83 wrote (`egencache --update-manifests --sign-manifests=y`,
+    capture in LLM/evidence/02.944/pmtest-pin-capture.txt) for the same
+    dev-libs/p863digest package, and the vendored public key verifies it with
+    the same `gpg --verify` Portage's ManifestTask runs. The cleartext body is
+    the thick Manifest Portage's own `ebuild digest` wrote."""
+    if shutil.which("gpg") is None:
+        pytest.skip("gpg is not installed")
+    manifest = MANIFEST_SIGNED_ROOT / "thick.Manifest.asc"
+    signed = manifest.read_text()
+    assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n")
+    expected = Path(FIXTURES_ROOT) / "digest-expected" / "thick.Manifest"
+    assert _clearsigned_manifest_body(signed) == expected.read_text()
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700)
+    imported = subprocess.run(
+        ["gpg", "--batch", "--homedir", str(home), "--import",
+         str(MANIFEST_SIGNED_ROOT / "pubkey.asc")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert imported.returncode == 0, imported.stderr
+    verified = subprocess.run(
+        ["gpg", "--batch", "--homedir", str(home), "--status-fd", "2",
+         "--verify", str(manifest)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert verified.returncode == 0, verified.stderr
+    # Locale-independent verdict, not gpg's translated "Good signature" line.
+    assert "[GNUPG:] GOODSIG" in verified.stderr, verified.stderr
+    _kill_gpg_agent(home)
+
+
+def test_ebuild_fetch_reads_a_portage_signed_manifest(ebuild_binary, tmp_path):
+    """Portage strips the armor (`ManifestTask._strip_sig`) before reading the
+    entries; fetch over a signed Manifest must find the DIST entries, not
+    refuse them as unverifiable. The Manifest is Portage's signed bytes, the
+    distfile is fetched from the fixture mirror by the digest it carries."""
+    repo, fixtures = _digest_scratch_repo(tmp_path, "profile-formats = portage-2\n")
+    shutil.copy(
+        MANIFEST_SIGNED_ROOT / "thick.Manifest.asc",
+        repo / "dev-libs/p863digest/Manifest",
+    )
+    ebuild = repo / "dev-libs/p863digest/p863digest-1.0.ebuild"
+    result = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "fetch"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PORTAGE_TMPDIR": str(tmp_path),
+            "DISTDIR": str(tmp_path / "distdir"),
+            "GENTOO_MIRRORS": str(fixtures / "distfiles"),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "distdir/p863-a-1.0.tar.gz").is_file()
+
+
+def test_ebuild_digest_signs_the_manifest_portages_shape(ebuild_binary, tmp_path):
+    """`sign-manifests = true` (the S1 extension of Portage's `digest`, which
+    writes `mf.write(sign=False)`): digest clear-signs the package Manifest
+    inline, and what it signs is Portage's cleartext byte for byte. Skipped
+    with a note when gpg is missing."""
+    if shutil.which("gpg") is None:
+        pytest.skip("gpg is not installed")
+    repo, fixtures = _digest_scratch_repo(
+        tmp_path, "profile-formats = portage-2\nsign-manifests = true\n"
+    )
+    home = tmp_path / "gnupg"
+    fingerprint = _gpg_key_in(home)
+    ebuild = repo / "dev-libs/p863digest/p863digest-1.0.ebuild"
+    result = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "digest"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PORTAGE_TMPDIR": str(tmp_path),
+            "DISTDIR": str(tmp_path / "distdir"),
+            "GENTOO_MIRRORS": str(fixtures / "distfiles"),
+            "PORTAGE_GPG_KEY": fingerprint,
+            "PORTAGE_GPG_DIR": str(home),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    signed = (ebuild.parent / "Manifest").read_text()
+    assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n")
+    portage_signed = (MANIFEST_SIGNED_ROOT / "thick.Manifest.asc").read_text()
+    assert _clearsigned_manifest_body(signed) == _clearsigned_manifest_body(portage_signed)
+    verified = subprocess.run(
+        ["gpg", "--batch", "--homedir", str(home), "--status-fd", "2",
+         "--verify", str(ebuild.parent / "Manifest")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert verified.returncode == 0, verified.stderr
+    assert "[GNUPG:] GOODSIG" in verified.stderr, verified.stderr
+    _kill_gpg_agent(home)
