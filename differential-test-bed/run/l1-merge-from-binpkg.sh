@@ -11,6 +11,8 @@
 #
 # Env: PORTTEST_IMAGE, PORTTEST_PODMAN, L1_REBUILD=1 (wipe the pkgcache
 #      first), L1_SKIP_BUILD=1 (reuse whatever is in the pkgcache),
+#      L1_EXTRA_FEATURES="observability" (FEATURES tokens added on both sides;
+#        portuale then logs `portageq jobs --json` every 0.2 s),
 #      L1_JOBS, L1_SKIP_PORTAGE_UPGRADE, L1_CONSUME_REINSTALL=1,
 #      L1_PORTUALE_VDB=sqlite|redb (portuale merges through mrg --vdb-backend=<kind>)
 #      L1_PORTAGE_VDB_MOUNT=sqlite|redb (Portage merges through
@@ -88,6 +90,7 @@ consume() {  # pm
     -e "L1_CONSUME_INSTALL_MASK=${L1_CONSUME_INSTALL_MASK:-}" \
     -e "L1_PORTUALE_VDB=${L1_PORTUALE_VDB:-files}" \
     -e "L1_PORTAGE_VDB_MOUNT=${L1_PORTAGE_VDB_MOUNT:-}" \
+    -e "L1_EXTRA_FEATURES=${L1_EXTRA_FEATURES:-}" \
     --entrypoint /bin/bash "$IMAGE" \
     /TEST/layers/l1/consume.sh "$pm" "$REL_ATOMLIST" "/TEST/logs/$RUN/$pm"
 }

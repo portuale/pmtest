@@ -30,7 +30,7 @@ export PORTAGE_CONFIGROOT=/ ROOT=/ PORTAGE_RUNNING_ROOT=/
 export LC_ALL=C.UTF-8 TZ=UTC
 export PKGDIR
 export EMERGE_DEFAULT_OPTS=""
-export FEATURES="-buildpkg -cgroup -ccache -distcc -sign xattr filecaps"
+export FEATURES="-buildpkg -cgroup -ccache -distcc -sign xattr filecaps ${L1_EXTRA_FEATURES:-}"
 umask 022
 
 # Test-bed binhost policy (backlog #43): the image's catalyst
@@ -197,6 +197,13 @@ fi
 #    accepts the redundant `--getbinpkg` (no binhost -> no-op).
 # The builder built the whole closure, so nothing is built here -- a
 # `>>> Emerging (` line in the log breaks that invariant (asserted below).
+# With `observability` in L1_EXTRA_FEATURES, sample `portageq jobs --json`
+# every 0.2 s while the merge runs: the log shows what a reader saw.
+JOBS_POLL=
+if [ "$PM" = portuale ] && [[ " ${L1_EXTRA_FEATURES:-} " == *" observability "* ]]; then
+  ( while :; do /usr/local/bin/portuale portageq jobs --json; sleep 0.2; done >> "$OUT.jobs.log" 2>&1 ) &
+  JOBS_POLL=$!
+fi
 set -o pipefail
 if ! "${merge_cmd[@]}" -k --getbinpkg "${oneshot[@]}" --verbose --color=n "${reinstall_opts[@]}" "${atoms[@]}" 2>&1 | tee "$OUT.merge.log"; then
   log "!!! merge failed -- see $OUT.merge.log"
@@ -205,6 +212,7 @@ else
   MERGE_RC=0
 fi
 set +o pipefail
+[ -n "$JOBS_POLL" ] && kill "$JOBS_POLL" 2>/dev/null
 
 if grep -qE '^>>> Emerging \(' "$OUT.merge.log"; then
   log "!!! a package was built from source -- \$PKGDIR was incomplete; L1 parity is invalid"
