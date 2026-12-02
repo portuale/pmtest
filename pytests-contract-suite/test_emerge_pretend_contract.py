@@ -40856,3 +40856,44 @@ def test_794_depclean_refuses_when_a_kept_packages_dependencies_cannot_be_read(
     assert result.returncode == 1
     assert "dev-libs/dcworld-1.0 (RDEPEND)" in result.stderr
     assert " dev-libs/" not in result.stdout
+
+
+def test_depclean_reads_dependencies_added_to_an_ebuild_without_a_revision_bump(
+    emerge_binary, fixture_env, tmp_path
+):
+    """`--depclean` keeps a package that a still-installed package's *current*
+    ebuild needs, even though the installed copy's stored RDEPEND predates it.
+
+    dev-libs/abk0a-1 is in @world and installed with no RDEPEND recorded: the
+    ebuild gained `RDEPEND="dev-libs/abk0c"` later without a revision bump (the
+    live shape was dev-python/meson-python gaining app-alternatives/ninja). The
+    fixture repo's ebuild has the dependency, so dev-libs/abk0c is still
+    needed; listing it for removal would break abk0a at run time.
+
+    Source: charter property 1 (a package that stays installed has its runtime
+    dependencies satisfied). Portage 3.0.83 does the same through
+    `FakeVartree._apply_dynamic_deps`, used here only as a hint. Fails today:
+    portuale walks the stored snapshot and lists dev-libs/abk0c."""
+    root = tmp_path
+    (root / "var/lib/portage").mkdir(parents=True)
+    (root / "var/lib/portage/world").write_text("dev-libs/abk0a\n")
+
+    def install(package, repository=None):
+        d = root / "var/db/pkg/dev-libs" / f"{package}-1"
+        d.mkdir(parents=True)
+        (d / "CATEGORY").write_text("dev-libs\n")
+        (d / "SLOT").write_text("0\n")
+        (d / "EAPI").write_text("8\n")
+        if repository:
+            (d / "repository").write_text(repository + "\n")
+
+    install("abk0a", repository="testrepo")  # stored RDEPEND: none
+    install("abk0c", repository="testrepo")
+    seed_updates_record(root)
+    env = dict(fixture_env)
+    env["ROOT"] = str(root)
+    result = _run([str(emerge_binary)], ["--pretend", "--depclean"], env)
+    assert result.returncode == 0, result.stderr
+    listed = [ln.strip() for ln in result.stdout.splitlines() if ln.startswith(" dev-libs/")]
+    assert listed == [], f"depclean lists packages the live ebuild still needs: {listed}"
+    assert ">>> No packages selected for removal by depclean" in result.stdout
