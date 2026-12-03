@@ -40906,3 +40906,60 @@ def test_depclean_reads_dependencies_added_to_an_ebuild_without_a_revision_bump(
     listed = [ln.strip() for ln in result.stdout.splitlines() if ln.startswith(" dev-libs/")]
     assert listed == [], f"depclean lists packages the live ebuild still needs: {listed}"
     assert ">>> No packages selected for removal by depclean" in result.stdout
+
+
+def test_plan_keeps_a_provider_depclean_keeps_via_a_live_rdepend(
+    emerge_binary, fixture_env, tmp_path
+):
+    """The blocker plan keeps a provider `emerge --depclean` keeps, even
+    though the installed copy's stored RDEPEND predates the live ebuild.
+
+    Backlog #950: dev-libs/s950consumer-1 is in @world and installed with
+    no RDEPEND recorded, but the fixture repo's ebuild (same version, no
+    revbump) adds `RDEPEND="dev-libs/s950provider"`, which itself needs
+    dev-libs/s950victim. Installing dev-libs/s950blocker (which blocks
+    the victim) must never unmerge the provider: `--depclean` keeps it
+    through the live overlay, so the plan keeps it too, or refuses.
+
+    Source: charter property 1 (the merge must not unmerge a package a
+    depclean keeps). Portage 3.0.83 refuses the blocker plan on this
+    shape (`LLM/evidence/02.950/README.md` in the portuale checkout);
+    portuale unmerges provider + victim instead. Fails today: the
+    resolve-feedback keeps-check walks the vdb snapshot, where nothing
+    needs the provider."""
+    root = tmp_path
+    (root / "var/lib/portage").mkdir(parents=True)
+    (root / "var/lib/portage/world").write_text("dev-libs/s950consumer\n")
+
+    def install(package, rdepend=None):
+        d = root / "var/db/pkg/dev-libs" / f"{package}-1"
+        d.mkdir(parents=True)
+        (d / "CATEGORY").write_text("dev-libs\n")
+        (d / "SLOT").write_text("0\n")
+        (d / "EAPI").write_text("8\n")
+        (d / "repository").write_text("testrepo\n")
+        if rdepend:
+            (d / "RDEPEND").write_text(rdepend + "\n")
+
+    # Stored snapshots: the consumer predates the no-revbump addition.
+    install("s950consumer")  # stored RDEPEND: none
+    install("s950provider", rdepend="dev-libs/s950victim")
+    install("s950victim")
+    seed_updates_record(root)
+    env = dict(fixture_env)
+    env["ROOT"] = str(root)
+    # `--depclean` and the keeps-check agree: the provider stays.
+    clean = _run([str(emerge_binary)], ["--pretend", "--depclean"], env)
+    assert clean.returncode == 0, clean.stderr
+    assert ">>> No packages selected for removal by depclean" in clean.stdout
+    plan = _run(
+        [str(emerge_binary)],
+        ["--pretend", "--verbose", "dev-libs/s950blocker"],
+        env,
+    )
+    uninstalled = [
+        ln.strip() for ln in plan.stdout.splitlines() if "[uninstall" in ln
+    ]
+    assert not any("s950provider" in ln for ln in uninstalled), (
+        f"the plan unmerges a package depclean keeps: {uninstalled}\n{plan.stdout}"
+    )
