@@ -14285,3 +14285,61 @@ def test_ebuild_digest_signs_the_manifest_portages_shape(ebuild_binary, tmp_path
     assert verified.returncode == 0, verified.stderr
     assert "[GNUPG:] GOODSIG" in verified.stderr, verified.stderr
     _kill_gpg_agent(home)
+
+
+def test_vdb_records_pkguse_from_user_package_use(emerge_binary, ebuild_binary, tmp_path):
+    """Backlog #955: a source-built package's VDB entry records `PKGUSE`
+    with the user `package.use` tokens that matched it, so gentoolkit
+    `enalyze analyze pkguse` (which reads the file through
+    `vartree.dbapi.aux_get(cpv, ["PKGUSE"])`,
+    `gentoolkit/flag.py:53-57`) reports the same flags it reports for a
+    Portage-built package. Hermetically: copy the fixture configroot and
+    append the S0 scratch lines (`LLM/evidence/02.955/README.md` in the
+    portuale checkout) to the copy's `package.use`; merge
+    `app-misc/pkgusepkg` (whose `IUSE` declares the S0 flags) into a
+    throwaway ROOT, then run a standalone `install` of the same ebuild.
+    Both the VDB file and the standalone `build-info/PKGUSE` must read
+    `aflag -beta python_targets_python3_13 gamma`: the USE_EXPAND
+    shorthand expanded, the slot atom last, the `*/*` line folded into
+    global USE (absent), the non-matching atom absent."""
+    import shutil
+
+    cfg = tmp_path / "cfg955"
+    shutil.copytree(Path(FIXTURES_ROOT), cfg, symlinks=True, ignore=fixtures_copytree_ignore())
+    with (cfg / "etc" / "portage" / "package.use").open("a") as fh:
+        fh.write("app-misc/pkgusepkg aflag\n")
+        fh.write("app-misc/pkgusepkg -beta\n")
+        fh.write("app-misc/pkgusepkg:1 gamma\n")
+        fh.write("app-misc/pkgusepkg PYTHON_TARGETS: python3_13\n")
+        fh.write("*/* delta\n")
+        fh.write("app-misc/nomatchpkg aflag\n")
+    root = tmp_path / "root955"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = str(cfg)
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt955")
+    seed_updates_record(root, configroot_updates_dirs(cfg))
+    result = subprocess.run(
+        [str(emerge_binary), "app-misc/pkgusepkg"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    vdb = root / "var/db/pkg/app-misc/pkgusepkg-1"
+    assert (vdb / "PKGUSE").read_text().strip() == "aflag -beta python_targets_python3_13 gamma"
+
+    standalone_tmp = tmp_path / "pt955-standalone"
+    standalone = subprocess.run(
+        [str(ebuild_binary), str(cfg / "repo/app-misc/pkgusepkg/pkgusepkg-1.ebuild"), "install"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**env, "PORTAGE_TMPDIR": str(standalone_tmp)},
+    )
+    assert standalone.returncode == 0, standalone.stderr
+    build_info = standalone_tmp / "portage/app-misc/pkgusepkg-1/build-info/PKGUSE"
+    assert build_info.read_text().strip() == "aflag -beta python_targets_python3_13 gamma"

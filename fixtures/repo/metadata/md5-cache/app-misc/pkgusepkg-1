@@ -1,0 +1,7 @@
+DEFINED_PHASES=compile install
+DESCRIPTION=fixture package: the VDB entry records user package.use matches in PKGUSE
+EAPI=8
+IUSE=aflag beta gamma delta python_targets_python3_13
+KEYWORDS=amd64
+SLOT=1
+_md5_=320a4b81aab83cf07d0b6a219118e7d2
