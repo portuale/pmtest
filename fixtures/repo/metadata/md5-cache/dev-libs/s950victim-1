@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=backlog #950: victim blocked by the blocker owner
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=d67e83191fe5ba428b62a22302795246

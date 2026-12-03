@@ -4018,6 +4018,7 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
     (repo / "metadata/md5-cache/dev-libs").mkdir(parents=True)
     (repo / "dev-libs/failpkg").mkdir(parents=True)
     (repo / "profiles/repo_name").write_text("main\n")
+    (repo / "metadata/layout.conf").write_text("thin-manifests = true\n")
     (repo / "profiles/default/make.defaults").write_text(
         'ACCEPT_KEYWORDS="amd64"\nUSE=""\n'
     )
@@ -4065,6 +4066,95 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
     )
     assert "temp/build.log'" in result.stdout
     assert result.stderr == ""
+
+
+def test_emerge_thick_manifest_unlisted_file_aborts_before_setup(emerge_binary, tmp_path):
+    """GLEP 74 rule 3 on the merge path (#947 S2): a source merge from a
+    thick repository whose package directory holds a file the Manifest
+    does not list fails with rc 1 before any build phase runs. The
+    fixture is the dedicated thick repo (`fixtures/thickmanifest`,
+    deliberately not thinned like every other fixture repo -- owner
+    decision 2026-12-02): `dev-libs/treecheckabort` carries a
+    post-digest `metadata.xml`, so the check fires on it. The resolver
+    itself is unaffected (the shared CASES row pins the rc-0 pretend);
+    only the merge aborts: `>>> Emerging` prints, `>>> Installing`
+    never does, and no vdb entry lands."""
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmpdir")
+    result = subprocess.run(
+        [str(emerge_binary), "--oneshot", "dev-libs/treecheckabort"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        f">>> Emerging (1 of 1) dev-libs/treecheckabort-1.0::thickmanifest for {root}"
+        in result.stdout
+    )
+    # The build died in the tree check, so Portage queues no merge.
+    assert ">>> Installing" not in result.stdout
+    assert "not listed in the Manifest" in (result.stdout + result.stderr)
+    assert "metadata.xml" in (result.stdout + result.stderr)
+    assert not (root / "var/db/pkg/dev-libs/treecheckabort-1.0").exists()
+
+
+def test_ebuild_features_digest_refreshes_a_stale_ebuild_before_setup(ebuild_binary, tmp_path):
+    """#948: with FEATURES=digest a stale ebuild entry is rewritten from
+    disk before the phase, so setup runs where it aborted without the
+    feature. Host Portage 3.0.83 rewrites EBUILD/AUX/MISC entries from
+    disk on the same hook, keeps a same-size stale DIST under
+    assume-digests, and prints `>>> Creating Manifest` even when the
+    rewrite is a no-op (LLM/evidence/02.948/README.md). The
+    rewrite-then-verify order means the phase never uses an unverified
+    file, which is what keeps the merged package the resolved one
+    (charter property 1)."""
+    repo, fixtures = _digest_scratch_repo(tmp_path, "profile-formats = portage-2\n")
+    ebuild = repo / "dev-libs/p863digest/p863digest-1.0.ebuild"
+    (tmp_path / "tmp").mkdir()
+    env = {
+        **os.environ,
+        "PORTAGE_TMPDIR": str(tmp_path / "tmp"),
+        "DISTDIR": str(tmp_path / "distdir"),
+        "GENTOO_MIRRORS": str(fixtures / "distfiles"),
+    }
+    baseline = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "digest"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert baseline.returncode == 0, baseline.stderr
+    manifest = ebuild.parent / "Manifest"
+    before = manifest.read_bytes()
+    ebuild.write_text(ebuild.read_text() + "# stale\n")
+    off = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "setup"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert off.returncode == 1, off.stderr
+    assert manifest.read_bytes() == before
+    on = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "setup"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**env, "FEATURES": "digest"},
+    )
+    assert on.returncode == 0, on.stderr
+    assert ">>> Creating Manifest" in on.stdout
+    assert manifest.read_bytes() != before
+    assert "EBUILD p863digest-1.0.ebuild" in manifest.read_text()
 
 
 def test_emerge_source_merge_writes_only_the_vdb_aux_files_with_values(
@@ -13910,6 +14000,8 @@ def test_ebuild_merge_no_iuse_runs_post_install_qa_without_ebuild_phase(
     env["PORTAGE_TMPDIR"] = str(tmp_path / "pt516")
     env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
     ebuild = str(pkg_dir / "noiuseqa-1.0.ebuild")
+    (overlay / "metadata").mkdir(parents=True, exist_ok=True)
+    (overlay / "metadata/layout.conf").write_text("thin-manifests = true\n")
     write_repo_categories(overlay)
     r = subprocess.run(
         [str(ebuild_binary), ebuild, "merge"],
@@ -14196,3 +14288,61 @@ def test_ebuild_digest_signs_the_manifest_portages_shape(ebuild_binary, tmp_path
     assert verified.returncode == 0, verified.stderr
     assert "[GNUPG:] GOODSIG" in verified.stderr, verified.stderr
     _kill_gpg_agent(home)
+
+
+def test_vdb_records_pkguse_from_user_package_use(emerge_binary, ebuild_binary, tmp_path):
+    """Backlog #955: a source-built package's VDB entry records `PKGUSE`
+    with the user `package.use` tokens that matched it, so gentoolkit
+    `enalyze analyze pkguse` (which reads the file through
+    `vartree.dbapi.aux_get(cpv, ["PKGUSE"])`,
+    `gentoolkit/flag.py:53-57`) reports the same flags it reports for a
+    Portage-built package. Hermetically: copy the fixture configroot and
+    append the S0 scratch lines (`LLM/evidence/02.955/README.md` in the
+    portuale checkout) to the copy's `package.use`; merge
+    `app-misc/pkgusepkg` (whose `IUSE` declares the S0 flags) into a
+    throwaway ROOT, then run a standalone `install` of the same ebuild.
+    Both the VDB file and the standalone `build-info/PKGUSE` must read
+    `aflag -beta python_targets_python3_13 gamma`: the USE_EXPAND
+    shorthand expanded, the slot atom last, the `*/*` line folded into
+    global USE (absent), the non-matching atom absent."""
+    import shutil
+
+    cfg = tmp_path / "cfg955"
+    shutil.copytree(Path(FIXTURES_ROOT), cfg, symlinks=True, ignore=fixtures_copytree_ignore())
+    with (cfg / "etc" / "portage" / "package.use").open("a") as fh:
+        fh.write("app-misc/pkgusepkg aflag\n")
+        fh.write("app-misc/pkgusepkg -beta\n")
+        fh.write("app-misc/pkgusepkg:1 gamma\n")
+        fh.write("app-misc/pkgusepkg PYTHON_TARGETS: python3_13\n")
+        fh.write("*/* delta\n")
+        fh.write("app-misc/nomatchpkg aflag\n")
+    root = tmp_path / "root955"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = str(cfg)
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt955")
+    seed_updates_record(root, configroot_updates_dirs(cfg))
+    result = subprocess.run(
+        [str(emerge_binary), "app-misc/pkgusepkg"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    vdb = root / "var/db/pkg/app-misc/pkgusepkg-1"
+    assert (vdb / "PKGUSE").read_text().strip() == "aflag -beta python_targets_python3_13 gamma"
+
+    standalone_tmp = tmp_path / "pt955-standalone"
+    standalone = subprocess.run(
+        [str(ebuild_binary), str(cfg / "repo/app-misc/pkgusepkg/pkgusepkg-1.ebuild"), "install"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**env, "PORTAGE_TMPDIR": str(standalone_tmp)},
+    )
+    assert standalone.returncode == 0, standalone.stderr
+    build_info = standalone_tmp / "portage/app-misc/pkgusepkg-1/build-info/PKGUSE"
+    assert build_info.read_text().strip() == "aflag -beta python_targets_python3_13 gamma"

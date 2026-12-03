@@ -3207,6 +3207,15 @@ CASES = [
     ("#753: the owner's USE-conditional build-time pair bootstraps to three rows (boot with USE=-useboh, the middle, the definitive rebuild; charter 2a, rc 0)", ["--pretend", "dev-libs/w753pkgnew", "dev-libs/w753otherpkg"], 0),
     ("#761: an upgrade leaves an installed consumer whose recorded =pin forbids it stale, and says so (charter property 5, rc 0)", ["--pretend", "--update", "dev-libs/p569prov"], 0),
     ("#765: --solver=pubgrub names the same stale binding as the default solver (#761; charter property 5, rc 0)", ["--solver=pubgrub", "--pretend", "--update", "dev-libs/p569prov"], 0),
+    # #947 S2: the dedicated thick fixture (`fixtures/thickmanifest`)
+    # resolves like any other package: the GLEP 74 tree check fires at
+    # merge time, never at pretend time, so resolution stays rc 0 and
+    # the abort itself is pinned by a real merge below (test_947_*).
+    ("#947: a thick package with an unverifiable tree still resolves (the GLEP 74 tree check fires at merge, not at pretend, rc 0)", ["--pretend", "dev-libs/treecheckabort"], 0),
+    # #948: the digest refresh fires at phase time, never at pretend time,
+    # so the stale-tree package resolves like any other (rc 0); the
+    # refresh itself is pinned by the ebuild run below (test_948_*).
+    ("#948: a thick package with a stale-but-refreshable tree still resolves (the FEATURES=digest refresh fires at phase time, never at pretend, rc 0)", ["--pretend", "dev-libs/treecheckabort"], 0),
 ]
 
 
@@ -12713,7 +12722,10 @@ def _configroot_with_profile_set(tmp_path, fixtures_root):
         if entry.name not in ("etc", "repo"):
             (root / entry.name).symlink_to(entry)
     layout = root / "repo" / "metadata" / "layout.conf"
-    layout.write_text(layout.read_text().strip() + " profile-set\n")
+    text = layout.read_text()
+    text = text.replace("profile-formats = portage-2",
+                        "profile-formats = portage-2 profile-set", 1)
+    layout.write_text(text)
     packages = root / "repo" / "profiles" / "base" / "packages"
     packages.write_text(
         packages.read_text().replace("dev-libs/hintonly\n", "dev-libs/diamond\n")
@@ -40897,3 +40909,60 @@ def test_depclean_reads_dependencies_added_to_an_ebuild_without_a_revision_bump(
     listed = [ln.strip() for ln in result.stdout.splitlines() if ln.startswith(" dev-libs/")]
     assert listed == [], f"depclean lists packages the live ebuild still needs: {listed}"
     assert ">>> No packages selected for removal by depclean" in result.stdout
+
+
+def test_plan_keeps_a_provider_depclean_keeps_via_a_live_rdepend(
+    emerge_binary, fixture_env, tmp_path
+):
+    """The blocker plan keeps a provider `emerge --depclean` keeps, even
+    though the installed copy's stored RDEPEND predates the live ebuild.
+
+    Backlog #950: dev-libs/s950consumer-1 is in @world and installed with
+    no RDEPEND recorded, but the fixture repo's ebuild (same version, no
+    revbump) adds `RDEPEND="dev-libs/s950provider"`, which itself needs
+    dev-libs/s950victim. Installing dev-libs/s950blocker (which blocks
+    the victim) must never unmerge the provider: `--depclean` keeps it
+    through the live overlay, so the plan keeps it too, or refuses.
+
+    Source: charter property 1 (the merge must not unmerge a package a
+    depclean keeps). Portage 3.0.83 refuses the blocker plan on this
+    shape (`LLM/evidence/02.950/README.md` in the portuale checkout);
+    portuale unmerges provider + victim instead. Fails today: the
+    resolve-feedback keeps-check walks the vdb snapshot, where nothing
+    needs the provider."""
+    root = tmp_path
+    (root / "var/lib/portage").mkdir(parents=True)
+    (root / "var/lib/portage/world").write_text("dev-libs/s950consumer\n")
+
+    def install(package, rdepend=None):
+        d = root / "var/db/pkg/dev-libs" / f"{package}-1"
+        d.mkdir(parents=True)
+        (d / "CATEGORY").write_text("dev-libs\n")
+        (d / "SLOT").write_text("0\n")
+        (d / "EAPI").write_text("8\n")
+        (d / "repository").write_text("testrepo\n")
+        if rdepend:
+            (d / "RDEPEND").write_text(rdepend + "\n")
+
+    # Stored snapshots: the consumer predates the no-revbump addition.
+    install("s950consumer")  # stored RDEPEND: none
+    install("s950provider", rdepend="dev-libs/s950victim")
+    install("s950victim")
+    seed_updates_record(root)
+    env = dict(fixture_env)
+    env["ROOT"] = str(root)
+    # `--depclean` and the keeps-check agree: the provider stays.
+    clean = _run([str(emerge_binary)], ["--pretend", "--depclean"], env)
+    assert clean.returncode == 0, clean.stderr
+    assert ">>> No packages selected for removal by depclean" in clean.stdout
+    plan = _run(
+        [str(emerge_binary)],
+        ["--pretend", "--verbose", "dev-libs/s950blocker"],
+        env,
+    )
+    uninstalled = [
+        ln.strip() for ln in plan.stdout.splitlines() if "[uninstall" in ln
+    ]
+    assert not any("s950provider" in ln for ln in uninstalled), (
+        f"the plan unmerges a package depclean keeps: {uninstalled}\n{plan.stdout}"
+    )

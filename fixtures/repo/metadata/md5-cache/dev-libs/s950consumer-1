@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=backlog #950: consumer whose live ebuild gained RDEPEND without a revbump
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/s950provider
+SLOT=0
+_md5_=e7fc2704bd9d69c8c588c70a4c1d605c

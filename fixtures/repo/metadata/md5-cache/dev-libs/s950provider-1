@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=backlog #950: provider kept by the consumer's live RDEPEND
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/s950victim
+SLOT=0
+_md5_=f4b4fb6f7100b1d5f274e5782ec57913

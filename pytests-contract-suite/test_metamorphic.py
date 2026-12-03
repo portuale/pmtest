@@ -46,7 +46,8 @@ from conftest import (
 )
 from test_emerge_pretend_contract import CASES
 
-REPO_NAMES = ("repo", "overlay", "independentoverlay", "layoutmasteroverlay", "repnamerepo")
+REPO_NAMES = ("repo", "overlay", "independentoverlay", "layoutmasteroverlay", "repnamerepo",
+              "thickmanifest")
 
 SUBSET_ATOMS = (
     # USE-flag shapes (the original eight): IUSE/IUSE_EXPAND evaluation,

@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=backlog #950: blocker owner against the victim
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!dev-libs/s950victim
+SLOT=0
+_md5_=dcfb8b4a67c3d3eae67debdb4b6abecf

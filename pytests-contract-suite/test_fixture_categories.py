@@ -38,6 +38,7 @@ FIXTURE_REPOS = [
         "repo-355",
         "repo-p571",
         "overlay-p571",
+        "thickmanifest",
     )
 ]
 

@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: GLEP 74 tree-check AUX abort (files/extra.patch added after digest, unlisted)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=341896a2ec3d4ce87c12120611f6a362
