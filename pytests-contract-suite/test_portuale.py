@@ -4018,6 +4018,7 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
     (repo / "metadata/md5-cache/dev-libs").mkdir(parents=True)
     (repo / "dev-libs/failpkg").mkdir(parents=True)
     (repo / "profiles/repo_name").write_text("main\n")
+    (repo / "metadata/layout.conf").write_text("thin-manifests = true\n")
     (repo / "profiles/default/make.defaults").write_text(
         'ACCEPT_KEYWORDS="amd64"\nUSE=""\n'
     )
@@ -13999,6 +14000,8 @@ def test_ebuild_merge_no_iuse_runs_post_install_qa_without_ebuild_phase(
     env["PORTAGE_TMPDIR"] = str(tmp_path / "pt516")
     env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
     ebuild = str(pkg_dir / "noiuseqa-1.0.ebuild")
+    (overlay / "metadata").mkdir(parents=True, exist_ok=True)
+    (overlay / "metadata/layout.conf").write_text("thin-manifests = true\n")
     write_repo_categories(overlay)
     r = subprocess.run(
         [str(ebuild_binary), ebuild, "merge"],

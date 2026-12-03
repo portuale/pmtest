@@ -1483,30 +1483,37 @@ def test_844_a_kept_consumer_with_no_older_owner_is_refused_naming_the_action(
 # `LLM/evidence/02.844/mkroots.sh`; a refused plan is judged consistent. Captures: `LLM/evidence/02.845/`.
 
 _BLOCKER_ROOTS_845 = [
-    # (root, exit code of every planner)
-    pytest.param("blk", 0, id="blk-removable-consumers-unmerged"),
-    pytest.param("b44", 0, id="b44-single-owner-removable-consumers"),
-    pytest.param("blkw", 0, id="blkw-world-consumer-older-owner"),
-    pytest.param("blkb", 0, id="blkb-build-edge-consumer-older-owner"),
-    pytest.param("b44w", 1, id="b44w-world-consumer-refused"),
-    pytest.param("b44b", 1, id="b44b-build-edge-consumer-refused"),
-    pytest.param("old", 1, id="old-blocker-matches-a-planned-row"),
-    pytest.param("oldc", 0, id="oldc-provider-held-owner-installs"),
+    # (root, exit code of the resolvers, exit code of the fast plan)
+    pytest.param("blk", 0, 0, id="blk-removable-consumers-unmerged"),
+    pytest.param("b44", 0, 0, id="b44-single-owner-removable-consumers"),
+    pytest.param("blkw", 0, 0, id="blkw-world-consumer-older-owner"),
+    pytest.param("blkb", 0, 0, id="blkb-build-edge-consumer-older-owner"),
+    pytest.param("b44w", 1, 1, id="b44w-world-consumer-refused"),
+    # The live overlay drops p844bd's build-time need for p573virt, so the
+    # fast plan no longer refuses (same class as the p844 pin). The
+    # resolvers still read the consumer side from the recorded vdb
+    # (residue #958), so they keep refusing; the fast plan's health check
+    # below still proves the plan is clean.
+    pytest.param("b44b", 1, 0, id="b44b-build-edge-consumer-fast-plan-allowed"),
+    pytest.param("old", 1, 1, id="old-blocker-matches-a-planned-row"),
+    pytest.param("oldc", 0, 0, id="oldc-provider-held-owner-installs"),
 ]
 
 
-@pytest.mark.parametrize("root, rc", _BLOCKER_ROOTS_845)
+@pytest.mark.parametrize("root, rc, fast_rc", _BLOCKER_ROOTS_845)
 def test_849_the_health_checker_finds_no_unmet_dependency_on_the_blocker_roots(
-        mrg_binary, emerge_binary, fixture_env, tmp_path, root, rc):
+        mrg_binary, emerge_binary, fixture_env, tmp_path, root, rc, fast_rc):
     """Backlog #849 and #845, charter property 1 verified by a program. On every root where a
     blocker meets an installed consumer, each planner either refuses (exit 1) or plans something
     `health_checker.py --vdb` finds no new failure in. Before #845 the fast plan listed the owner
     next to the provider it blocks on `blk`, `b44`, `blkw`, `blkb` and `old` (a new `blocker`
     failure); the solvers were fixed by #844."""
     for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
-        assert text.returncode == rc, (root, label, text.stdout, text.stderr)
-        if label == "fast" and rc:
-            assert text.stdout == "" and "!!! Cannot install" in text.stderr, (text.stdout, text.stderr)
+        want = fast_rc if label == "fast" else rc
+        assert text.returncode == want, (root, label, text.stdout, text.stderr)
+        if want:
+            if label == "fast":
+                assert text.stdout == "" and "!!! Cannot install" in text.stderr, (text.stdout, text.stderr)
             continue
         assert _new_failures_838(js, vdb) == [], (root, label)
 

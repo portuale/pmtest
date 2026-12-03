@@ -12722,7 +12722,10 @@ def _configroot_with_profile_set(tmp_path, fixtures_root):
         if entry.name not in ("etc", "repo"):
             (root / entry.name).symlink_to(entry)
     layout = root / "repo" / "metadata" / "layout.conf"
-    layout.write_text(layout.read_text().strip() + " profile-set\n")
+    text = layout.read_text()
+    text = text.replace("profile-formats = portage-2",
+                        "profile-formats = portage-2 profile-set", 1)
+    layout.write_text(text)
     packages = root / "repo" / "profiles" / "base" / "packages"
     packages.write_text(
         packages.read_text().replace("dev-libs/hintonly\n", "dev-libs/diamond\n")
