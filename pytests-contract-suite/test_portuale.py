@@ -10287,6 +10287,40 @@ def test_emerge_info_runs_pkg_info_for_an_ebuild_and_a_binary(emerge_binary, tmp
     assert "binaryinfopkg pkg_info 1.0" in binary.stderr
 
 
+def test_emerge_info_reads_make_conf_directory(emerge_binary, tmp_path):
+    """Portage `config.py:404-417` reads `etc/portage/make.conf` with
+    `getconfig(..., recursive=True)` and `util/__init__.py:756-776` runs one
+    `getconfig` per file of `_recursive_file_list` with a shared expansion
+    map. A directory-shaped `make.conf` therefore contributes every file in
+    order, and `${USE}` expands across them. A scratch config root keeps the
+    host's config out of the capture."""
+    cfg = tmp_path / "cfg"
+    conf = cfg / "etc" / "portage" / "make.conf"
+    conf.mkdir(parents=True)
+    (conf / "00-base").write_text('USE="a"\n')
+    (conf / "10-b").write_text('USE="${USE} b"\nCFLAGS="-O9 -mkconfdir"\n')
+    repo = cfg / "var" / "db" / "repos" / "local"
+    (repo / "profiles").mkdir(parents=True)
+    (repo / "metadata").mkdir()
+    (repo / "metadata" / "layout.conf").write_text("masters = \n")
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = str(cfg)
+    env["ROOT"] = str(cfg)
+    env["PORTAGE_REPOSITORIES"] = (
+        f"[DEFAULT]\nmain-repo = local\n\n[local]\nlocation = {repo}\n"
+    )
+    result = subprocess.run(
+        [str(emerge_binary), "--info"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert 'USE="a b"' in result.stdout, result.stdout
+    assert 'CFLAGS="-O9 -mkconfdir"' in result.stdout, result.stdout
+
+
 def test_emerge_config_shell_flag_selects_the_pkg_config_backend(
     emerge_binary, tmp_path
 ):
