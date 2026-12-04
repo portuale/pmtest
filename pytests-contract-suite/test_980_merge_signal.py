@@ -12,6 +12,11 @@ window:
 - the preinst test blocks version 2 inside `pkg_preinst`, before the copy, with
   the `$EROOT/.p980preinst` marker sleep.
 
+The two removal tests (`emerge -C` and `--depclean`) work the other way: they
+install version 1, then land `SIGINT` in version 1's `pkg_postrm`, which runs
+after its files are removed and before its VDB entry is retired, via the
+`$EROOT/.p980postrm` marker sleep.
+
 The oracle is the charter's health property and the on-disk state (the package,
 its `CONTENTS` and the live files agree), not a Portage capture: Portage's own
 signal path (`Scheduler.py:1432`, `sighandler`) exits immediately on the signal,
@@ -114,6 +119,50 @@ def _install_v1(emerge_binary, root, portage_tmpdir):
     )
     assert install.returncode == 0, (install.stdout, install.stderr)
     return root / "var/db/pkg/dev-libs/p980sig-1"
+
+
+def _bare_root(tmp_path, name):
+    """A root with nothing installed and an empty world file.
+
+    A whole-root `--depclean` must not reach the fixtures' shared VDB (it
+    holds hundreds of pretend fixtures), so the depclean test starts from an
+    empty root; `emerge -1` keeps the installed package out of world.
+    """
+    root = tmp_path / name
+    portage_dir = root / "var/lib/portage"
+    portage_dir.mkdir(parents=True)
+    (portage_dir / "world").write_text("")
+    return root
+
+
+def _initialise_removal_root(emerge_binary, root, portage_tmpdir):
+    """Install version 1 and return `(vdb, paths)` for the removal check."""
+    vdb = _install_v1(emerge_binary, root, portage_tmpdir)
+    paths = [parts[1] for parts in _contents_lines(vdb)]
+    assert paths, f"{vdb}/CONTENTS lists no files"
+    return vdb, paths
+
+
+def _run_removal_to_the_postrm_sleep(emerge_binary, root, portage_tmpdir, args):
+    """Start a removal, wait for version 1's `pkg_postrm`, then send `SIGINT`."""
+    proc = _start_merge(emerge_binary, root, portage_tmpdir, args)
+    deadline = time.time() + 120
+    while not _sleepers(portage_tmpdir, "sleep 9.6"):
+        assert proc.poll() is None and time.time() < deadline, (
+            "the removal never reached the postrm sleep"
+        )
+        time.sleep(0.2)
+    proc.send_signal(signal.SIGINT)
+    return (proc, *proc.communicate(timeout=60))
+
+
+def _assert_whole_removal(root, vdb, paths):
+    """The package left nothing behind: no VDB entry, no recorded file."""
+    assert not vdb.exists(), "the signal left the package's VDB entry behind"
+    for path in paths:
+        assert not (root / path.lstrip("/")).exists(), (
+            f"{path} is still on disk after the removal"
+        )
 
 
 def _assert_whole_package(root):
@@ -247,3 +296,57 @@ def test_980_signal_during_preinst_copies_nothing(emerge_binary, tmp_path):
             f"{path} is not owned by version 1"
         )
     assert "/usr/bin/p980sig" in owned
+
+
+def test_980_signal_mid_unmerge_removes_the_whole_package(emerge_binary, tmp_path):
+    """`emerge -C` finishes the removal after a signal in `pkg_postrm`.
+
+    `dblink.unmerge` runs `pkg_prerm`, removes the files and runs
+    `pkg_postrm`; the caller then deletes the VDB entry (`vartree.py:2447`
+    `dblink.unmerge`, `:2644` `_unmerge_pkgfiles`, `:2674` `postrm`;
+    `:6470`/`:6474` in `unmerge()`). Version 1's `pkg_postrm` sleeps 9.6 s
+    under `$EROOT/.p980postrm`, so the signal lands after the files are gone
+    and before the entry is retired -- exactly the half-removed state the
+    charter's health property rejects, and the point where Portage's own
+    `Scheduler.py:1432` `sighandler` exits at once. The oracle is the
+    on-disk state: rc 130, the message, no VDB entry, no recorded file.
+    """
+    root = _root(tmp_path, "root")
+    pt = tmp_path / "pt"
+    vdb, paths = _initialise_removal_root(emerge_binary, root, pt)
+
+    (root / ".p980postrm").write_text("")
+    proc, out, err = _run_removal_to_the_postrm_sleep(
+        emerge_binary, root, pt, ["-C", "dev-libs/p980sig"]
+    )
+
+    assert proc.returncode == 130, (out, err)
+    assert "\n\nExiting on signal 2\n" in err, err
+    _assert_whole_removal(root, vdb, paths)
+
+
+def test_980_signal_mid_depclean_removes_the_whole_package(emerge_binary, tmp_path):
+    """A `--depclean` removal finishes the package after the same signal.
+
+    `--depclean` hands its cleanlist to the same `unmerge()` and `dblink`
+    removal as `emerge -C` (`actions.py`, `action_depclean`), so the postrm
+    window and the required state are the same: version 1 is installed with
+    `-1` (absent from world), a whole-root `--depclean` selects it, and after
+    `SIGINT` in its postrm the VDB entry and every recorded file are gone.
+    """
+    root = _bare_root(tmp_path, "root")
+    pt = tmp_path / "pt"
+    vdb, paths = _initialise_removal_root(emerge_binary, root, pt)
+    assert not (root / "var/lib/portage/world").read_text(), (
+        "version 1 must not be in world for depclean to select it"
+    )
+
+    (root / ".p980postrm").write_text("")
+    proc, out, err = _run_removal_to_the_postrm_sleep(
+        emerge_binary, root, pt, ["--depclean"]
+    )
+
+    assert proc.returncode == 130, (out, err)
+    assert "\n\nExiting on signal 2\n" in err, err
+    _assert_whole_removal(root, vdb, paths)
+

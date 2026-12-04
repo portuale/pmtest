@@ -17,3 +17,14 @@ src_install() {
 	printf '#!/bin/sh\necho p980sig version 1\n' > "${D}/usr/bin/p980sig" || die
 	chmod 0755 "${D}/usr/bin/p980sig" || die
 }
+
+pkg_postrm() {
+	# Holds the removal window: `pkg_postrm` runs after the files are gone
+	# and before the vdb entry is retired (dblink.unmerge), so a signal
+	# there must still leave the package wholly removed. The test creates
+	# $EROOT/.p980postrm before starting the removal; a plain removal has
+	# no marker and stays fast.
+	if [[ -e "${EROOT}/.p980postrm" ]]; then
+		sleep 9.6
+	fi
+}

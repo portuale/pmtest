@@ -1,6 +1,6 @@
-DEFINED_PHASES=install
+DEFINED_PHASES=install postrm
 DESCRIPTION=fixture package: signal mid-merge leaves a whole package (#980) -- version 1, 200 files
 EAPI=8
 KEYWORDS=amd64
 SLOT=0
-_md5_=6443c44f94e25df9476215e722f49fd4
+_md5_=c5d194d980835d79887cd2b1101a1390
