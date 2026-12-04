@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: S3b records the phase environment and open fds
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=6b63fba26c66cbbb1dbd09d9c480b0fe
