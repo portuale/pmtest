@@ -298,6 +298,74 @@ def test_980_signal_during_preinst_copies_nothing(emerge_binary, tmp_path):
     assert "/usr/bin/p980sig" in owned
 
 
+def _world_text(root):
+    """The raw world file text (comments included; the tests compare it whole)."""
+    return (root / "var/lib/portage/world").read_text()
+
+
+def test_980_signal_mid_merge_records_the_world_entry(emerge_binary, tmp_path):
+    """After a signal mid-merge the requested package is in the world file.
+
+    Portage records a merged package's world atom right after that
+    package's merge (`EbuildMerge.py:61` `_merge_exit` calls
+    `Scheduler.py:2770` `_world_atom`), so an interrupted run keeps in
+    world the requested packages it already merged. The signal lands while
+    version 2's image is being copied (the same window as
+    `test_980_signal_mid_merge_finishes_the_package`); after rc 130 the
+    world file must list `dev-libs/p980sig` and version 2 must be whole.
+    """
+    root = _root(tmp_path, "root")
+    pt = tmp_path / "pt"
+    _install_v1(emerge_binary, root, pt)
+    share = root / "usr/share/p980sig"
+    assert share.is_dir()
+
+    proc = _start_merge(emerge_binary, root, pt, ["=dev-libs/p980sig-2"])
+    deadline = time.time() + 180
+    while not list(share.glob("v2-*.txt")):
+        assert proc.poll() is None and time.time() < deadline, (
+            "the merge never started copying version 2's image"
+        )
+        time.sleep(0.02)
+    proc.send_signal(signal.SIGINT)
+    out, err = proc.communicate(timeout=60)
+
+    assert proc.returncode == 130, (out, err)
+    assert "\n\nExiting on signal 2\n" in err, err
+    assert "dev-libs/p980sig" in _world_text(root).split(), _world_text(root)
+    _assert_whole_package(root)
+
+
+def test_980_oneshot_signal_writes_no_world_entry(emerge_binary, tmp_path):
+    """With `--oneshot` the same signal writes no world entry.
+
+    Portage's `Scheduler._world_atom` (`Scheduler.py:2776-2784`) returns
+    early when `--oneshot` is set, so the interrupted merge installs
+    version 2 whole but leaves the world file exactly as it was.
+    """
+    root = _root(tmp_path, "root")
+    pt = tmp_path / "pt"
+    _install_v1(emerge_binary, root, pt)
+    before = _world_text(root)
+    share = root / "usr/share/p980sig"
+    assert share.is_dir()
+
+    proc = _start_merge(emerge_binary, root, pt, ["-1", "=dev-libs/p980sig-2"])
+    deadline = time.time() + 180
+    while not list(share.glob("v2-*.txt")):
+        assert proc.poll() is None and time.time() < deadline, (
+            "the merge never started copying version 2's image"
+        )
+        time.sleep(0.02)
+    proc.send_signal(signal.SIGINT)
+    out, err = proc.communicate(timeout=60)
+
+    assert proc.returncode == 130, (out, err)
+    assert "\n\nExiting on signal 2\n" in err, err
+    assert _world_text(root) == before
+    _assert_whole_package(root)
+
+
 def test_980_signal_mid_unmerge_removes_the_whole_package(emerge_binary, tmp_path):
     """`emerge -C` finishes the removal after a signal in `pkg_postrm`.
 
