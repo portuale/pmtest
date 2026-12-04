@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: signal mid-merge leaves a whole package (#980) -- version 1, 200 files
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=6443c44f94e25df9476215e722f49fd4
