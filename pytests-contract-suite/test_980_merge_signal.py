@@ -1,12 +1,14 @@
 """Backlog #980 S0: a `^C`/`SIGTERM` must never leave a package half on disk.
 
-Both tests install `dev-libs/p980sig-1` into a throwaway root, then start the
+These tests install `dev-libs/p980sig-1` into a throwaway root, then start the
 replacing merge to `dev-libs/p980sig-2` and land `SIGINT` inside a deterministic
 window:
 
 - the mid-merge test sends the signal as soon as the first `v2-*.txt` file
   reaches `$ROOT/usr/share/p980sig`, while version 2's 20,000-file image is
   being copied into the root by the merge thread (no phase is alive then);
+- the binary variant builds version 2 with `--buildpkgonly` and merges it with
+  `-K`; the extraction happens in-process too, so the same window applies;
 - the preinst test blocks version 2 inside `pkg_preinst`, before the copy, with
   the `$EROOT/.p980preinst` marker sleep.
 
@@ -40,12 +42,14 @@ def _root(tmp_path, name):
     return root
 
 
-def _env(root, portage_tmpdir):
+def _env(root, portage_tmpdir, pkgdir=None):
     env = dict(os.environ)
     env["PORTAGE_CONFIGROOT"] = str(FIXTURES_ROOT)
     env["ROOT"] = str(root)
     env["DISTDIR"] = str(FIXTURES_ROOT / "distfiles")
     env["PORTAGE_TMPDIR"] = str(portage_tmpdir)
+    if pkgdir is not None:
+        env["PKGDIR"] = str(pkgdir)
     return env
 
 
@@ -88,10 +92,10 @@ def _assert_contents_match_disk(root, vdb):
         )
 
 
-def _start_merge(emerge_binary, root, portage_tmpdir):
-    env = _env(root, portage_tmpdir)
+def _start_merge(emerge_binary, root, portage_tmpdir, args, pkgdir=None):
+    env = _env(root, portage_tmpdir, pkgdir)
     return subprocess.Popen(
-        [str(emerge_binary), "-1", "=dev-libs/p980sig-2"],
+        [str(emerge_binary), *args],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -112,7 +116,22 @@ def _install_v1(emerge_binary, root, portage_tmpdir):
     return root / "var/db/pkg/dev-libs/p980sig-1"
 
 
-@pytest.mark.xfail(strict=True, reason="#980 fix pending")
+def _assert_whole_package(root):
+    """Version 2 is installed whole: its CONTENTS matches disk and is complete."""
+    v2 = root / "var/db/pkg/dev-libs/p980sig-2"
+    assert (v2 / "CONTENTS").is_file(), "the signal left version 2 without a VDB entry"
+    assert not (root / "var/db/pkg/dev-libs/p980sig-1").exists(), (
+        "the replaced version 1 entry is still installed"
+    )
+    _assert_contents_match_disk(root, v2)
+    listed = {parts[1] for parts in _contents_lines(v2)}
+    for path in (root / "usr/share/p980sig").iterdir():
+        assert f"/usr/share/p980sig/{path.name}" in listed, (
+            f"{path} is on disk but absent from version 2's CONTENTS"
+        )
+    assert "/usr/bin/p980sig" in listed
+
+
 def test_980_signal_mid_merge_finishes_the_package(emerge_binary, tmp_path):
     """After the signal the replaced-to version is complete on disk.
 
@@ -129,7 +148,7 @@ def test_980_signal_mid_merge_finishes_the_package(emerge_binary, tmp_path):
     share = root / "usr/share/p980sig"
     assert share.is_dir()
 
-    proc = _start_merge(emerge_binary, root, pt)
+    proc = _start_merge(emerge_binary, root, pt, ["-1", "=dev-libs/p980sig-2"])
     deadline = time.time() + 180
     while not list(share.glob("v2-*.txt")):
         assert proc.poll() is None and time.time() < deadline, (
@@ -141,19 +160,57 @@ def test_980_signal_mid_merge_finishes_the_package(emerge_binary, tmp_path):
 
     assert proc.returncode == 130, (out, err)
     assert "\n\nExiting on signal 2\n" in err, err
+    _assert_whole_package(root)
 
-    v2 = root / "var/db/pkg/dev-libs/p980sig-2"
-    assert (v2 / "CONTENTS").is_file(), "the signal left version 2 without a VDB entry"
-    assert not (root / "var/db/pkg/dev-libs/p980sig-1").exists(), (
-        "the replaced version 1 entry is still installed"
+
+def test_980_signal_mid_binary_merge_finishes_the_package(emerge_binary, tmp_path):
+    """After a signal during a binary merge the package is complete on disk.
+
+    `-K` extracts the package image and `EbuildMerge`'s merge task copies it
+    into the root in-process through `dblink.treewalk` (Portage
+    `_emerge/Binpkg.py:631` `create_install_task`, `EbuildMerge.py:39`
+    `_start`; the copy at `vartree.py:4282`) before the VDB entry is published
+    (`EbuildMerge.py:61` `_merge_exit`). The charter's health property requires
+    the exit to wait for that package, exactly as for a source merge.
+    """
+    root = _root(tmp_path, "root")
+    _install_v1(emerge_binary, root, tmp_path / "pt-install")
+
+    pkgdir = tmp_path / "pkgdir"
+    build_env = _env(root, tmp_path / "pt-build", pkgdir)
+    built = subprocess.run(
+        [str(emerge_binary), "--buildpkgonly", "=dev-libs/p980sig-2"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=build_env,
     )
-    _assert_contents_match_disk(root, v2)
-    listed = {parts[1] for parts in _contents_lines(v2)}
-    for path in share.iterdir():
-        assert f"/usr/share/p980sig/{path.name}" in listed, (
-            f"{path} is on disk but absent from version 2's CONTENTS"
+    assert built.returncode == 0, (built.stdout, built.stderr)
+    assert list((pkgdir / "dev-libs").glob("p980sig-2.*")), (
+        "the build wrote no binary package"
+    )
+
+    share = root / "usr/share/p980sig"
+    assert share.is_dir()
+    proc = _start_merge(
+        emerge_binary,
+        root,
+        tmp_path / "pt-merge",
+        ["-K", "-1", "=dev-libs/p980sig-2"],
+        pkgdir=pkgdir,
+    )
+    deadline = time.time() + 180
+    while not list(share.glob("v2-*.txt")):
+        assert proc.poll() is None and time.time() < deadline, (
+            "the binary merge never started copying version 2's image"
         )
-    assert "/usr/bin/p980sig" in listed
+        time.sleep(0.02)
+    proc.send_signal(signal.SIGINT)
+    out, err = proc.communicate(timeout=60)
+
+    assert proc.returncode == 130, (out, err)
+    assert "\n\nExiting on signal 2\n" in err, err
+    _assert_whole_package(root)
 
 
 def test_980_signal_during_preinst_copies_nothing(emerge_binary, tmp_path):
@@ -170,7 +227,7 @@ def test_980_signal_during_preinst_copies_nothing(emerge_binary, tmp_path):
     owned = {parts[1] for parts in _contents_lines(v1)}
 
     (root / ".p980preinst").write_text("")
-    proc = _start_merge(emerge_binary, root, pt)
+    proc = _start_merge(emerge_binary, root, pt, ["-1", "=dev-libs/p980sig-2"])
     deadline = time.time() + 120
     while not _sleepers(pt, "sleep 9.7"):
         assert proc.poll() is None and time.time() < deadline, (
