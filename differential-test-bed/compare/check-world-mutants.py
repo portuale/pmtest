@@ -181,34 +181,67 @@ OPERATORS = [
 
 
 def run(tree: Path, mrg: list[str], work: Path, operators: list[Operator] | None = None):
-    """(results, ok): one dict per operator, and whether all are good."""
+    """(results, ok): one dict per operator, and whether all are good.
+
+    The tree is copied once into `work/base`, and the original check, the
+    clean copy and every mutant copy read that copy: a writer that changes the
+    source tree after it cannot reach a mutant (charter property 1).
+
+    `work` belongs to the caller and is created when absent. Only the copies
+    this function made are removed, also when a `CheckError` ends the run.
+    """
     tree, work = Path(tree), Path(work)
-    original = check(tree, mrg)
-    if original[0] != 0:
-        raise CheckError(f"the original tree is not clean: {original[1:]}")
-    clean = copy_tree(tree, work / "clean")
-    if check(clean, mrg) != original:
-        raise CheckError("the unmutated copy gives another result than the original tree")
-    before = snapshot(clean)
-    shutil.rmtree(clean)
-    results = []
-    for op in operators or OPERATORS:
-        copy = copy_tree(tree, work / op.name)
-        op.change(copy)
-        files = changed(before, snapshot(copy))
-        rc, findings, summary = check(copy, mrg)
-        shutil.rmtree(copy)
-        named = [f for f in findings if op.properties and f["property"] in op.properties
-                 and op.target in f"{f['package']} {f['atom']} {f['reason']}"]
-        if op.properties is None:
-            good = (rc, findings, summary) == original
-        else:
-            good = rc == 1 and bool(named)
-        good = good and bool(files)
-        results.append({"operator": op.name, "target": op.target, "changed": files,
-                        "rc": rc, "reported": sorted({f["property"] for f in findings}),
-                        "named": len(named), "good": good})
-    return results, all(r["good"] for r in results)
+    work.mkdir(parents=True, exist_ok=True)
+    made = []
+
+    def fresh(name: str, src: Path) -> Path:
+        """Copy `src` to `work/<name>`.
+
+        The destination is recorded before the copy, so a copy that fails
+        halfway is still swept by the `finally`. An entry that already exists
+        belongs to the caller and is never recorded, so the sweep leaves it.
+        """
+        path = work / name
+        if not path.exists():
+            made.append(path)
+        return copy_tree(src, path)
+
+    def drop(path: Path) -> None:
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():        # a failed removal is retried by the sweep
+            made.remove(path)
+
+    try:
+        base = fresh("base", tree)
+        original = check(base, mrg)
+        if original[0] != 0:
+            raise CheckError(f"the original tree is not clean: {original[1:]}")
+        clean = fresh("clean", base)
+        if check(clean, mrg) != original:
+            raise CheckError("the unmutated copy gives another result than the original tree")
+        before = snapshot(clean)
+        drop(clean)
+        results = []
+        for op in operators or OPERATORS:
+            mutant = fresh(op.name, base)
+            op.change(mutant)
+            files = changed(before, snapshot(mutant))
+            rc, findings, summary = check(mutant, mrg)
+            drop(mutant)
+            named = [f for f in findings if op.properties and f["property"] in op.properties
+                     and op.target in f"{f['package']} {f['atom']} {f['reason']}"]
+            if op.properties is None:
+                good = (rc, findings, summary) == original
+            else:
+                good = rc == 1 and bool(named)
+            good = good and bool(files)
+            results.append({"operator": op.name, "target": op.target, "changed": files,
+                            "rc": rc, "reported": sorted({f["property"] for f in findings}),
+                            "named": len(named), "good": good})
+        return results, all(r["good"] for r in results)
+    finally:
+        for path in made:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def main(argv: list[str]) -> int:

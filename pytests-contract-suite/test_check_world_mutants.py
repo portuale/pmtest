@@ -9,6 +9,8 @@ only satisfying version must give NO MATCH), never from Portage.
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures"
 SCRIPT = ROOT / "differential-test-bed/compare/check-world-mutants.py"
@@ -85,3 +87,71 @@ def test_a_mutant_the_check_does_not_report_survives(mrg_binary, tmp_path):
     survivor = cwm.Operator("survivor", "dev-libs/newpkg", comment_only)
     results, ok = cwm.run(FIXTURES, [str(mrg_binary)], tmp_path, [survivor])
     assert not ok and results[0]["changed"] and not results[0]["good"]
+
+
+def test_a_source_change_after_the_base_copy_reaches_no_mutant(mrg_binary, tmp_path, monkeypatch):
+    """A writer on the shared tree after the harness's own copy must not show
+    up as a mutant's change (charter property 1: only the mutation may make a
+    finding; a foreign change would mask or invent one, #984).
+
+    `copy_tree` is wrapped so that every copy is followed by an append to the
+    source tree's `var/cache/edb/mtimedb` — a stand-in for the suite seeding
+    that file while another test's mutants are being compared.
+    """
+    cwm = load()
+    src = cwm.copy_tree(FIXTURES, tmp_path / "src")
+    real_copy = cwm.copy_tree
+
+    def copy_then_touch(a, b):
+        out = real_copy(a, b)
+        edb = src / "var/cache/edb"
+        edb.mkdir(parents=True, exist_ok=True)
+        with open(edb / "mtimedb", "a") as f:
+            f.write("\n")            # a concurrent writer on the shared tree
+        return out
+
+    monkeypatch.setattr(cwm, "copy_tree", copy_then_touch)
+    noop = cwm.Operator("noop", "dev-libs/newpkg", lambda tree: None)
+    results, ok = cwm.run(src, [str(mrg_binary)], tmp_path / "work", [noop])
+    assert results[0]["changed"] == []
+
+
+def test_no_copy_is_left_behind_on_error(mrg_binary, tmp_path, monkeypatch):
+    """A `CheckError` from a later step must not leave a copy in `work`: the
+    caller owns `work` and deletes it whole, so a copy there outlives the run
+    and the disk use of one more full tree. The harness may fail, but it must
+    not leave a copy behind.
+    """
+    cwm = load()
+    real_check, calls = cwm.check, []
+
+    def second_check_differs(tree, mrg):
+        calls.append(tree)
+        result = real_check(tree, mrg)
+        return result if len(calls) == 1 else (result[0], result[1], {**result[2], "x": 1})
+
+    monkeypatch.setattr(cwm, "check", second_check_differs)
+    with pytest.raises(cwm.CheckError):
+        cwm.run(FIXTURES, [str(mrg_binary)], tmp_path / "work")
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_a_copy_that_fails_halfway_is_swept(tmp_path, monkeypatch):
+    """A copy that dies after creating part of its destination must not leave
+    that part in `work`; the destination is recorded before the copy, so the
+    sweep removes an aborted `base` too. An entry the caller put in `work` is
+    not the harness's to delete and survives.
+    """
+    cwm = load()
+    src = cwm.copy_tree(FIXTURES, tmp_path / "src")
+    work = tmp_path / "work"
+    (work / "mine").mkdir(parents=True)          # the caller's own entry
+
+    def fail_halfway(a, b):
+        Path(b, "half").mkdir(parents=True)
+        raise cwm.CheckError("the copy lost the symlinks of the tree")
+
+    monkeypatch.setattr(cwm, "copy_tree", fail_halfway)
+    with pytest.raises(cwm.CheckError):
+        cwm.run(src, ["true"], work)
+    assert [p.name for p in work.iterdir()] == ["mine"]
