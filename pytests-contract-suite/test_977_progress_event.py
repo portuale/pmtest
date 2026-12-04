@@ -149,11 +149,14 @@ def test_a_real_merge_hides_the_event_fd_and_variable_from_the_phase(
     assert not leaked, leaked
 
     fds = (installed / "fds.txt").read_text()
-    open_numbers = {
-        int(parts[-2])
-        for line in fds.splitlines()
-        if (parts := line.split()) and len(parts) >= 2 and parts[-2].isdigit()
-    }
+    open_numbers = set()
+    for line in fds.splitlines():
+        parts = line.split()
+        if "->" in parts:
+            number = parts[parts.index("->") - 1]
+            if number.isdigit():
+                open_numbers.add(int(number))
+    assert open_numbers, fds
     assert write_end not in open_numbers, fds
     assert pipe_target not in fds, fds
 
