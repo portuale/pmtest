@@ -5,7 +5,9 @@ JSON progress line per meaningful change and nothing else changes: the
 pretend output stays byte-identical, and a real merge's phases and VDB
 environment never see the variable or the descriptor. The line's field set,
 types and phase vocabulary come from the plan's §5.1 shape, not from
-Portage.
+Portage. Since #983 the same pipe also carries `plan`, `pkg_start` and the
+other structured events; those are graded by `test_983_events.py` and skipped
+here.
 """
 
 import bz2
@@ -75,18 +77,23 @@ def _run_with_event_fd(argv, env, timeout=600):
 
 
 def _progress_lines(raw):
-    """Parses every written line and checks the contract shape.
+    """Parses every written line and checks the contract shape of the
+    `progress` ones.
 
-    Each line must be one JSON object with exactly the §5.1 fields, in order,
-    with the planned types and vocabulary. Returns the parsed objects.
+    The pipe also carries the #983 events (`plan`, `pkg_start`, ...), which
+    `test_983_events.py` grades; this helper ignores them and requires at
+    least one `progress` line. Each such line must be one JSON object with
+    exactly the §5.1 fields, in order, with the planned types and
+    vocabulary. Returns the parsed progress objects.
     """
     lines = [line for line in raw.decode("utf-8").splitlines() if line.strip()]
-    assert lines, "the event pipe received no progress line"
+    assert lines, "the event pipe received no event line"
     parsed = []
     for line in lines:
         event = json.loads(line)
+        if event.get("ev") != "progress":
+            continue
         assert list(event) == PROGRESS_FIELDS, event
-        assert event["ev"] == "progress", event
         assert isinstance(event["ev"], str)
         assert isinstance(event["phase"], str)
         assert event["phase"] in PROGRESS_PHASES, event
@@ -95,6 +102,7 @@ def _progress_lines(raw):
             assert event[field] >= 0, event
         assert event["restarts"] <= event["max_restarts"], event
         parsed.append(event)
+    assert parsed, "the event pipe received no progress line"
     return parsed
 
 
