@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package for #987: failing upgrade target, old slot 0/1 copy
+EAPI=8
+KEYWORDS=amd64
+SLOT=0/1
+_md5_=19dc77c5c64119bc4c0f8b98dae29742

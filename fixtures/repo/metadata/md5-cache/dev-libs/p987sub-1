@@ -1,0 +1,7 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package for #987: dependent pinned to sub-slot 0/2
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p987fail:0/2
+SLOT=0
+_md5_=bd1fd4eabc38927463e4b4d67b6dd2a7

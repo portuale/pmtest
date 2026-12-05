@@ -13564,6 +13564,71 @@ def test_emerge_keep_going_endgame_matches_portage(emerge_binary, tmp_path):
     assert "dev-libs/schedbad" not in world and "dev-libs/schedbaddep" not in world
 
 
+@pytest.mark.xfail(strict=True, reason="#987 fix pending")
+def test_emerge_keep_going_resume_checks_the_installed_copy_fully(
+    emerge_binary, tmp_path
+):
+    """Backlog #987: under `--keep-going`, a dependent of the failed upgrade is
+    kept only if an installed copy fully meets its atom (version, slot and
+    sub-slot, USE deps, repo), as Portage's `_resume_depgraph` asks
+    `_select_pkg_from_installed(root, atom)`.
+
+    Expected values from the Portage 3.0.83 capture
+    `LLM/evidence/02.987/s0.md` (portuale repo): `p987fail-1.1` fails in
+    `src_compile`, so `p987sub` (`dev-libs/p987fail:0/2`) and `p987use`
+    (`dev-libs/p987fail[flag]`) are dropped against the installed 0/1 copy,
+    while `p987def` (`dev-libs/p987fail[flag(+)]`, met by the USE default) and
+    `p987ok` (`>=dev-libs/p987fail-1`) merge. The charter ("the user does not
+    lose work") is why a dependent that the installed copy cannot serve must not
+    stay in the plan.
+    """
+    import shutil
+    import textwrap
+
+    root = tmp_path / "root"
+    shutil.copytree(
+        Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore()
+    )
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmpdir")
+    env["NOCOLOR"] = "yes"
+    installed = subprocess.run(
+        [str(emerge_binary), "-1", "=dev-libs/p987fail-1"],
+        capture_output=True, text=True, check=False, env=env,
+        stdin=subprocess.DEVNULL,
+    )
+    assert installed.returncode == 0, (installed.stdout, installed.stderr)
+    vdb = root / "var/db/pkg/dev-libs"
+    assert (vdb / "p987fail-1").is_dir(), sorted(p.name for p in vdb.iterdir())
+
+    result = subprocess.run(
+        [
+            str(emerge_binary), "--keep-going",
+            "dev-libs/p987fail", "dev-libs/p987sub", "dev-libs/p987use",
+            "dev-libs/p987def", "dev-libs/p987ok",
+        ],
+        capture_output=True, text=True, check=False, env=env,
+        stdin=subprocess.DEVNULL,
+    )
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    for sentence in (
+        f"emerge --keep-going: dev-libs/p987sub-1 for {root}/ dropped because"
+        " it requires dev-libs/p987fail:0/2",
+        f"emerge --keep-going: dev-libs/p987use-1 for {root}/ dropped because"
+        " it requires dev-libs/p987fail[flag]",
+    ):
+        # Portage wraps the notice at 75 columns (`textwrap.wrap`, Scheduler.py).
+        notice = "".join(f" * {line}\n" for line in textwrap.wrap(sentence, 75))
+        assert notice in result.stdout, (notice, result.stdout)
+    for kept in ("p987def-1", "p987ok-1", "p987fail-1"):
+        assert (vdb / kept).is_dir(), (kept, sorted(p.name for p in vdb.iterdir()))
+    for dropped in ("p987sub-1", "p987use-1"):
+        assert not (vdb / dropped).exists(), dropped
+
+
 def test_emerge_failed_build_endgame_details_match_portage(emerge_binary, tmp_path):
     """Backlog #437 (a)(c)(d)(e). Expected values from Portage 3.0.82.2, cells of
     `LLM/evidence/2026-10-20-b437/portage.txt` in portuale (`ok-world-order`,

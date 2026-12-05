@@ -1,0 +1,7 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package for #987: dependent on USE flag with (+) default
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p987fail[flag(+)]
+SLOT=0
+_md5_=f62fddfa9643102b1e04fd36a8b02b53
