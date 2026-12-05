@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 
-import pytest
 
 TIMING = re.compile(r"took \d+\.\d\d s")
 
@@ -40,7 +39,6 @@ def _emerge_p_newpkg(emerge_binary, fixture_env, deterministic):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#989 fix pending")
 def test_modes_differ_only_in_the_value(emerge_binary, fixture_env):
     """The owner decision of 2026-12-04 is that the two modes differ only
     in the timing value: normalising `took N.NN s` makes the outputs equal,
@@ -61,7 +59,6 @@ def test_modes_differ_only_in_the_value(emerge_binary, fixture_env):
     assert value.group(0) == "took 0.00 s"
 
 
-@pytest.mark.xfail(strict=True, reason="#989 fix pending")
 def test_default_mode_prints_a_value(emerge_binary, fixture_env):
     """Without the switch the piped run prints the measured seconds; the
     owner decision of 2026-12-04 makes `0.00` the deterministic value only,

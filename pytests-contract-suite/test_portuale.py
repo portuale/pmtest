@@ -576,7 +576,7 @@ def test_solver_pubgrub_reports_the_unbreakable_build_time_cycle(emerge_binary, 
     partial_stdout = (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 1/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 1/20).\n"
         "\n"
         f'[nomerge       ] dev-libs/hardcyclea-1.0::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/hardcycleb-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -4992,8 +4992,8 @@ def test_emerge_without_display_flags_shows_no_merge_list_like_portage(
     `Calculating dependencies ... done!` (Portage `stdout_spinner.py`,
     STATIC mode) plus the timing line (Portage
     `depgraph.py::_show_resolution_report`; the wall-clock seconds are
-    cut per the #135 determinism precedent, only the `backtrack: B/M`
-    signal is kept) and no list before the first `>>>`."""
+    fixed to 0.00 by `PORTUALE_DETERMINISTIC`, only the `backtrack: B/M`
+    signal varies) and no list before the first `>>>`."""
     import shutil
 
     root = tmp_path / "root"
@@ -5023,7 +5023,7 @@ def test_emerge_without_display_flags_shows_no_merge_list_like_portage(
     assert "[binary" not in r.stdout
     assert "These are the packages" not in r.stdout
     assert "Calculating dependencies ... done!" in r.stdout
-    assert "Dependency resolution took (backtrack:" in r.stdout
+    assert "Dependency resolution took 0.00 s (backtrack:" in r.stdout
     assert r.stdout.index("Calculating dependencies ... done!") < r.stdout.index(
         f">>> Emerging binary (1 of 1) dev-libs/packagepkg-1.0::testrepo for {root}"
     )
@@ -6901,7 +6901,7 @@ def test_emerge_jobs_builds_independent_packages_in_parallel(emerge_binary, tmp_
         if (
             line == ""
             or line == "Calculating dependencies ... done!"
-            or line.startswith("Dependency resolution took (backtrack:")
+            or line.startswith("Dependency resolution took 0.00 s (backtrack:")
         ):
             continue
         assert line.startswith((">>>", "[ebuild", "[blocks", "[nomerge")), repr(line)
@@ -7478,7 +7478,7 @@ def test_emerge_quiet_build_redirects_a_single_job_build_to_the_log(
         if (
             line == ""
             or line == "Calculating dependencies ... done!"
-            or line.startswith("Dependency resolution took (backtrack:")
+            or line.startswith("Dependency resolution took 0.00 s (backtrack:")
         ):
             continue
         assert line.startswith((">>>", "[ebuild", "[blocks", "[nomerge")), repr(line)
@@ -8447,7 +8447,7 @@ def test_emerge_resume_applies_interactive_packages_like_portage(emerge_binary, 
     # Portage 3.0.82.2 (LLM/evidence/2026-10-19-b421/portage.txt, `resume -j2`):
     # the resolution notice and the banner come before the interactive notice.
     assert (
-        "Calculating dependencies ... done!\nDependency resolution took .\n\n"
+        "Calculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n"
         "*** Resuming merge...\n"
         ">>> Sending package output to stdio due to interactive package(s):\n\n"
         f"  dev-libs/interactivemergepkg-1.0 for {root}/\n\n"
@@ -12939,7 +12939,7 @@ def _fetchonly_root(tmp_path):
 _FETCHONLY_LISTING = (
     "\nThese are the packages that would be fetched, in order:\n\n"
     "Calculating dependencies ... done!\n"
-    "Dependency resolution took (backtrack: 0/20).\n\n\n"
+    "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
     "https://example.invalid/probe-1.tar.gz \n"
 )
 
@@ -12962,7 +12962,7 @@ def test_emerge_fetchonly_matches_portage(emerge_binary, tmp_path, argv, ok):
     the download, and exits 1 with `>>> Failed to emerge` when the fetch fails, leaving
     the vdb alone. Every expected byte was captured from Portage 3.0.82.2 on this very
     root (`LLM/evidence/2026-10-18-401-s0/portage-cells.txt` in portuale), modulo the
-    wall-clock seconds portuale cuts (both the `Fetching` and the `Failed to
+    wall-clock seconds fixed to 0.00 by `PORTUALE_DETERMINISTIC` (both the `Fetching` and the `Failed to
     emerge` lines carry Portage's trailing `/` on `ROOT` since backlog #566 and
     #574).
 
@@ -12994,7 +12994,7 @@ def test_emerge_fetchonly_matches_portage(emerge_binary, tmp_path, argv, ok):
     root_dir = str(tmp_path / "root")
     header = (
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n\n\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
     )
     fetching = f">>> Fetching (1 of 1) dev-util/fetchprobe-1::fetchrepo for {root_dir}/\n"
     downloading = ">>> Downloading 'https://example.invalid/probe-1.tar.gz'\n"
@@ -13157,7 +13157,7 @@ def test_emerge_resume_fetchonly_fetches_without_merging_like_portage(
     nothing (`-p` lists the URIs); the saved resume list stays. portuale used to
     run the whole merge. Expected bytes captured on Portage 3.0.82.2
     (`LLM/evidence/2026-10-19-b415/resume-portage.txt` in portuale), modulo the
-    wall-clock seconds portuale cuts and the colour of
+    wall-clock seconds fixed to 0.00 by `PORTUALE_DETERMINISTIC` and the colour of
     the verify line (`NOCOLOR=yes` here) — the trailing `/` Portage puts on
     `ROOT` now matches since backlog #566."""
     root = _fetchonly_root(tmp_path)
@@ -13184,7 +13184,7 @@ def test_emerge_resume_fetchonly_fetches_without_merging_like_portage(
     saved = (tmp_path / "root/var/cache/edb/mtimedb").read_bytes()
     result = run(argv, good)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    head = "Calculating dependencies ... done!\nDependency resolution took .\n\n*** Resuming merge...\n"
+    head = "Calculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n*** Resuming merge...\n"
     if "-pf" in argv:
         assert result.stdout == (
             "\nThese are the packages that would be fetched, in order:\n\n"
@@ -13422,7 +13422,7 @@ def test_emerge_fetchonly_getbinpkg_lists_and_downloads_the_remote_binary_like_p
         listing = (
             "\nThese are the packages that would be fetched, in order:\n\n"
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
         )
         uri = f"http://127.0.0.1:{port}/dev-libs/gpkgreadpkg-1.0.gpkg.tar\n"
         result = run("-pf", "--getbinpkg")
@@ -13432,7 +13432,7 @@ def test_emerge_fetchonly_getbinpkg_lists_and_downloads_the_remote_binary_like_p
 
         header = (
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
             f">>> Fetching (1 of 1) dev-libs/gpkgreadpkg-1.0::fetchrepo for {tmp_path / 'root'}/\n"
         )
         verify = (
@@ -13521,7 +13521,7 @@ def test_emerge_fetchonly_getbinpkg_runs_fetchcommand_and_names_every_digest(
         name = "gpkgreadpkg-1.0.gpkg.tar MD5 SHA1 size ;-) ..."
         assert result.stdout == (
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
             f">>> Fetching (1 of 1) dev-libs/gpkgreadpkg-1.0::fetchrepo for {tmp_path / 'root'}/\n"
             f" * {name}" + " " * (80 - len(name) - 3 - 7) + "[ ok ]\n"
         )
@@ -13622,7 +13622,7 @@ def test_emerge_keep_going_endgame_matches_portage(emerge_binary, tmp_path):
     )
     sections = [
         f"\n>>> Failed to emerge dev-libs/schedbad-1.0 for {root}/, Log file:\n\n>>>  '{log}'\n",
-        "*** Resuming merge...\nCalculating dependencies ... done!\nDependency resolution took .\n\n",
+        "*** Resuming merge...\nCalculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n",
         dropped,
         f">>> Emerging (1 of 1) dev-libs/schedok-1.0::testrepo for {root}/\n",
         f"\n * Messages for package dev-libs/schedbad-1.0 merged to {root}/:\n\n"
