@@ -13564,7 +13564,6 @@ def test_emerge_keep_going_endgame_matches_portage(emerge_binary, tmp_path):
     assert "dev-libs/schedbad" not in world and "dev-libs/schedbaddep" not in world
 
 
-@pytest.mark.xfail(strict=True, reason="#987 fix pending")
 def test_emerge_keep_going_resume_checks_the_installed_copy_fully(
     emerge_binary, tmp_path
 ):
