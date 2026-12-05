@@ -53,6 +53,14 @@ from conftest import (
 )
 from pretend_preamble import strip_pretend_preamble, strip_zero_size_suffix
 
+# Plan #989: the suite's deterministic switch (`conftest.py` defaults it in
+# `os.environ`). The hermetic envs below are built from scratch rather than
+# `fixture_env()`, so they carry it themselves -- a few of their tests pin
+# the `Dependency resolution took ...` line.
+_DETERMINISTIC_ENV = {
+    "PORTUALE_DETERMINISTIC": os.environ.get("PORTUALE_DETERMINISTIC", "1")
+}
+
 # (description, args, expected_exit_code) -- exit codes: 0 success,
 # 1 resolution/parse error OR autounmask config change still needed
 # (Portage `action_build`: `if not success: return 1` fires for any
@@ -6715,7 +6723,11 @@ def _wildcard_mask_configroot(tmp_path, fixtures_root, mask_line):
     # updates here, as Portage does on a fresh root, and prints the
     # block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize("mask_line", ["dev-libs/fo*", "*-libs/f*o", "*/*:0"])
@@ -6776,7 +6788,11 @@ def _t341_configroot(tmp_path, fixtures_root):
     # applies the fixture updates here (as Portage does on a fresh root)
     # and prints the block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def _t341_masked(emerge_binary, env, cell, reason):
@@ -8007,7 +8023,15 @@ def _t341_profile_configroot(tmp_path, fixtures_root, repo="repo-341", layout=No
     # the record the run applies the fixture updates here, as Portage
     # does on a fresh root, and prints the block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}, cfg, dst
+    return (
+        {
+            **_DETERMINISTIC_ENV,
+            "PORTAGE_CONFIGROOT": str(cfg),
+            "ROOT": str(cfg),
+        },
+        cfg,
+        dst,
+    )
 
 
 def _t341_normalize(text, cfg, dst, fixtures_root):
@@ -8327,7 +8351,14 @@ def _t341_user_configroot(tmp_path, fixtures_root):
     # Steady state for this scratch ROOT (the shared repos resolve to
     # the fixture paths).
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}, cfg
+    return (
+        {
+            **_DETERMINISTIC_ENV,
+            "PORTAGE_CONFIGROOT": str(cfg),
+            "ROOT": str(cfg),
+        },
+        cfg,
+    )
 
 
 def test_s6_user_config_validates_each_file_like_portage(
@@ -12202,7 +12233,11 @@ def _binscan_configroot(tmp_path, fixtures_root, binpkg_files, packages_text=Non
     else:
         (pkgdir / "Packages").write_text(packages_text)
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def test_pkgdir_directory_scan_resolves_a_binpkg_with_no_packages_index(
@@ -13106,7 +13141,12 @@ def _multi_instance_tree(tmp_path, remote_builds, local_builds=()):
             f"TIMESTAMP: 0\nVERSION: 0\nPACKAGES: {len(local_builds)}\n\n{entries(local_builds)}"
         )
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg), "PKGDIR": str(pkgdir)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PKGDIR": str(pkgdir),
+    }
 
 
 def test_getbinpkg_multi_instance_walks_the_selected_builds_own_deps(
@@ -13218,7 +13258,11 @@ def _slotop_pin_tree(tmp_path):
     (cfg / "etc/portage/make.conf").write_text(f'PKGDIR="{tmp_path / "pkgdir"}"\nFEATURES="-news"\n')
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/default")
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize(
@@ -13322,7 +13366,11 @@ def _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild):
     )
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/default")
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize(
@@ -13438,7 +13486,12 @@ def _slotop_new_slot_tree(tmp_path):
         "RDEPEND: dev-libs/mislot:0/1=\nREPO: main\nSIZE: 4096\nSLOT: 0\nUSE:\n\n"
     )
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg), "PKGDIR": str(pkgdir)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PKGDIR": str(pkgdir),
+    }
 
 
 def test_update_does_not_rebuild_a_consumer_whose_ebuild_pins_the_old_slot(
@@ -31222,7 +31275,11 @@ def _t348_configroot(tmp_path, fixtures_root):
     # Steady state for this scratch ROOT (the repos resolve to the
     # fixture paths; the repo-348 overlay carries no updates file).
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def _all_masked_eapi(atom: str, cpv: str, reason: str, binary: bool = False) -> str:
