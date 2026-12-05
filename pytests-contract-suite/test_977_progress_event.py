@@ -116,6 +116,33 @@ def test_the_progress_event_keeps_pretend_output_byte_identical(
     assert _progress_lines(events)
 
 
+def test_982_pubgrub_progress(emerge_binary, fixture_env):
+    """`--solver=pubgrub` reports the bridge's own work instead of leaving
+    `nodes`/`deps` at 0. The last progress line of a pretend `@world` update
+    carries both counters, the line keeps the §5.1 shape, and stdout/stderr
+    stay byte-identical to the same run without the event pipe."""
+    argv = [
+        str(emerge_binary),
+        "-p",
+        "--solver=pubgrub",
+        "-uDN",
+        "@world",
+    ]
+    baseline_env = dict(fixture_env)
+    baseline_env.pop("PORTUALE_EVENT_FD", None)
+    without = subprocess.run(argv, capture_output=True, env=baseline_env)
+
+    with_result, events, _, _ = _run_with_event_fd(argv, baseline_env)
+    assert with_result.returncode == without.returncode, with_result.stderr
+    assert with_result.stdout == without.stdout
+    assert with_result.stderr == without.stderr
+
+    parsed = _progress_lines(events)
+    last = parsed[-1]
+    assert last["nodes"] > 0, last
+    assert last["deps"] > 0, last
+
+
 def test_a_real_merge_hides_the_event_fd_and_variable_from_the_phase(
     emerge_binary, fixture_env, tmp_path
 ):
