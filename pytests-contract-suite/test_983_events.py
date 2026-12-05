@@ -211,7 +211,12 @@ def test_983_merge_event_sequence(emerge_binary, tmp_path):
     assert done[0]["ok"] is True, done[0]
     assert isinstance(done[0]["duration_ms"], int), done[0]
     assert done[0]["duration_ms"] >= 0, done[0]
-    assert parsed[-1] is done[0], parsed[-1]
+    # The #993 merge/unmerge boundary events may follow the last package
+    # event: a same-slot replace closes the replaced instance after it.
+    without_brackets = [
+        event for event in parsed if event["ev"] not in ("merge_start", "merge_done")
+    ]
+    assert without_brackets[-1] is done[0], without_brackets[-1]
 
 
 def test_983_prompt_event_before_reading(emerge_binary, tmp_path):
