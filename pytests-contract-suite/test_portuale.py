@@ -7072,7 +7072,7 @@ def test_emerge_quiet_build_n_still_shows_phases_for_source_packages(
         assert ">>> Source compiled." in r.stdout, args
 
 
-def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
+def test_emerge_failed_postinst_keeps_the_world_empty(emerge_binary, tmp_path):
     """Backlog #444 (Portage `vartree.py::dblink.merge` `_postinst_failure`
     + `RETURNCODE_POSTINST_FAILURE`, `EbuildMerge._merge_exit`,
     `PackageMerge._install_exit`, `Scheduler._do_merge_exit`; oracle
@@ -7088,7 +7088,13 @@ def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
     `(postinst failed)` suffix (that suffix is the returncode-OK
     binary-merge arm, which never fires for a source merge), and under
     `--keep-going` the dependents (`postinsttop`) merge in a resumed pass
-    instead of being dropped."""
+    instead of being dropped.
+
+    Keeping the world empty is a decided behaviour, not merely parity by
+    accident: Portage 3.0.83 records no atom after a failed `pkg_postinst`
+    either (owner decision (b) 2026-12-05; capture
+    `LLM/evidence/02.990/s0.md`), so the name claims only what the asserts
+    below check."""
     import shutil
 
     n = [0]
@@ -7170,6 +7176,85 @@ def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
         f"'{root}'), Log file:"
     )
     assert row in r.stderr, r.stderr
+
+
+def test_emerge_failed_postinst_oneshot_records_nothing(emerge_binary, tmp_path):
+    """Backlog #990 (oracle `LLM/evidence/02.990/s0.md` -- host `emerge`
+    3.0.83, the `oneshot-postinstfail` cell on the hermetic #444 root):
+    `emerge -1 dev-util/postinstfail` still lands the merged files and vdb
+    entry, fails with rc 1 and prints no `Recording dev-util/postinstfail`;
+    the world file stays byte-identical to the copied fixture (which does
+    not name the package). Owner decision (b) 2026-12-05: parity, no
+    behaviour change, so this is a guard that is green before and after."""
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    world = root / "var/lib/portage/world"
+    before = world.read_text()
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
+
+    r = subprocess.run(
+        [str(emerge_binary), "-1", "dev-util/postinstfail"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert r.returncode == 1, r.stderr
+    assert (root / "var/db/pkg/dev-util/postinstfail-1/CONTENTS").is_file(), (
+        "the failed postinst cell must be a real merge, not an early error"
+    )
+    assert "Recording dev-util/postinstfail" not in r.stdout
+    assert world.read_text() == before, "world must stay byte-identical"
+
+
+def test_emerge_failed_postinst_then_depclean(emerge_binary, tmp_path):
+    """Backlog #990 (oracle `LLM/evidence/02.990/s0.md` -- host `emerge`
+    3.0.83, the `lone-postinstfail` and `then-depclean` cells on the
+    hermetic #444 root): after the lone failed merge, `emerge --depclean -p`
+    on the same root offers `dev-util/postinstfail`, because the package
+    landed in the vdb but was never world-recorded. The preview must not
+    unmerge anything. Owner decision (b) 2026-12-05: parity, no behaviour
+    change."""
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
+
+    lone = subprocess.run(
+        [str(emerge_binary), "dev-util/postinstfail"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert lone.returncode == 1, lone.stderr
+    vdb_entry = root / "var/db/pkg/dev-util/postinstfail-1"
+    assert vdb_entry.is_dir(), "the failed postinst merge must land in the vdb"
+
+    d = subprocess.run(
+        [str(emerge_binary), "--depclean", "-p"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert d.returncode == 0, d.stderr
+    marker = ">>> These are the packages that would be unmerged:"
+    assert marker in d.stdout, d.stdout
+    block = d.stdout.split(marker, 1)[1]
+    assert "dev-util/postinstfail" in block, d.stdout
+    assert vdb_entry.is_dir(), "a depclean preview must not unmerge"
 
 
 def test_emerge_quiet_verbose_shows_jobs_lines_without_blanks(
