@@ -324,3 +324,45 @@ def test_983_parallel_build_events_pair_up(emerge_binary, tmp_path):
             done_index > start_index and done_cpv == cpv
             for done_index, done_cpv in dones
         ), (cpv, starts, dones)
+
+
+def _plan_lines(raw):
+    """The `plan` events among the raw event bytes; an empty pipe is fine."""
+    return [
+        event
+        for event in (
+            json.loads(line)
+            for line in raw.decode("utf-8").splitlines()
+            if line.strip()
+        )
+        if event.get("ev") == "plan"
+    ]
+
+
+def test_1008_json_run_emits_the_plan_event(emerge_binary, tmp_path):
+    """`emerge -p --json` is a plan consumer too: exactly one `plan` event,
+    equal to the `entries` array on stdout. A `--fetchonly --json` list is
+    not a plan to merge and emits none, as in the text path."""
+    argv = [str(emerge_binary), "-p", "--json", "dev-libs/p983elog"]
+
+    root = _fresh_root(tmp_path, "root")
+    result, events = _run_with_event_fd(argv, _fixture_env(root, tmp_path))
+    assert result.returncode == 0, result.stderr
+    plans = _plan_lines(events)
+    assert len(plans) == 1, plans
+    json_lines = [
+        line
+        for line in result.stdout.decode("utf-8").splitlines()
+        if line.startswith("{")
+    ]
+    assert len(json_lines) == 1, result.stdout
+    document = json.loads(json_lines[0])
+    assert plans[0]["entries"] == document["entries"], (plans[0], document)
+    assert plans[0]["entries"][0]["package"] == "p983elog", plans[0]
+
+    root = _fresh_root(tmp_path, "root-fetchonly")
+    result, events = _run_with_event_fd(
+        [*argv[:2], "--fetchonly", *argv[2:]], _fixture_env(root, tmp_path)
+    )
+    assert result.returncode == 0, result.stderr
+    assert _plan_lines(events) == [], events
