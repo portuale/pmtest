@@ -1,0 +1,6 @@
+DEFINED_PHASES=install preinst
+DESCRIPTION=fixture package: signal mid-merge leaves a whole package (#980) -- version 2, 20,000 files
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=56546b6e5eda165791d6305e4baac539

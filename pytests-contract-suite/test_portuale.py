@@ -576,7 +576,7 @@ def test_solver_pubgrub_reports_the_unbreakable_build_time_cycle(emerge_binary, 
     partial_stdout = (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 1/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 1/20).\n"
         "\n"
         f'[nomerge       ] dev-libs/hardcyclea-1.0::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/hardcycleb-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -4992,8 +4992,8 @@ def test_emerge_without_display_flags_shows_no_merge_list_like_portage(
     `Calculating dependencies ... done!` (Portage `stdout_spinner.py`,
     STATIC mode) plus the timing line (Portage
     `depgraph.py::_show_resolution_report`; the wall-clock seconds are
-    cut per the #135 determinism precedent, only the `backtrack: B/M`
-    signal is kept) and no list before the first `>>>`."""
+    fixed to 0.00 by `PORTUALE_DETERMINISTIC`, only the `backtrack: B/M`
+    signal varies) and no list before the first `>>>`."""
     import shutil
 
     root = tmp_path / "root"
@@ -5023,7 +5023,7 @@ def test_emerge_without_display_flags_shows_no_merge_list_like_portage(
     assert "[binary" not in r.stdout
     assert "These are the packages" not in r.stdout
     assert "Calculating dependencies ... done!" in r.stdout
-    assert "Dependency resolution took (backtrack:" in r.stdout
+    assert "Dependency resolution took 0.00 s (backtrack:" in r.stdout
     assert r.stdout.index("Calculating dependencies ... done!") < r.stdout.index(
         f">>> Emerging binary (1 of 1) dev-libs/packagepkg-1.0::testrepo for {root}"
     )
@@ -6901,7 +6901,7 @@ def test_emerge_jobs_builds_independent_packages_in_parallel(emerge_binary, tmp_
         if (
             line == ""
             or line == "Calculating dependencies ... done!"
-            or line.startswith("Dependency resolution took (backtrack:")
+            or line.startswith("Dependency resolution took 0.00 s (backtrack:")
         ):
             continue
         assert line.startswith((">>>", "[ebuild", "[blocks", "[nomerge")), repr(line)
@@ -7072,7 +7072,7 @@ def test_emerge_quiet_build_n_still_shows_phases_for_source_packages(
         assert ">>> Source compiled." in r.stdout, args
 
 
-def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
+def test_emerge_failed_postinst_keeps_the_world_empty(emerge_binary, tmp_path):
     """Backlog #444 (Portage `vartree.py::dblink.merge` `_postinst_failure`
     + `RETURNCODE_POSTINST_FAILURE`, `EbuildMerge._merge_exit`,
     `PackageMerge._install_exit`, `Scheduler._do_merge_exit`; oracle
@@ -7088,7 +7088,13 @@ def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
     `(postinst failed)` suffix (that suffix is the returncode-OK
     binary-merge arm, which never fires for a source merge), and under
     `--keep-going` the dependents (`postinsttop`) merge in a resumed pass
-    instead of being dropped."""
+    instead of being dropped.
+
+    Keeping the world empty is a decided behaviour, not merely parity by
+    accident: Portage 3.0.83 records no atom after a failed `pkg_postinst`
+    either (owner decision (b) 2026-12-05; capture
+    `LLM/evidence/02.990/s0.md`), so the name claims only what the asserts
+    below check."""
     import shutil
 
     n = [0]
@@ -7170,6 +7176,85 @@ def test_emerge_failed_postinst_matches_portage(emerge_binary, tmp_path):
         f"'{root}'), Log file:"
     )
     assert row in r.stderr, r.stderr
+
+
+def test_emerge_failed_postinst_oneshot_records_nothing(emerge_binary, tmp_path):
+    """Backlog #990 (oracle `LLM/evidence/02.990/s0.md` -- host `emerge`
+    3.0.83, the `oneshot-postinstfail` cell on the hermetic #444 root):
+    `emerge -1 dev-util/postinstfail` still lands the merged files and vdb
+    entry, fails with rc 1 and prints no `Recording dev-util/postinstfail`;
+    the world file stays byte-identical to the copied fixture (which does
+    not name the package). Owner decision (b) 2026-12-05: parity, no
+    behaviour change, so this is a guard that is green before and after."""
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    world = root / "var/lib/portage/world"
+    before = world.read_text()
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
+
+    r = subprocess.run(
+        [str(emerge_binary), "-1", "dev-util/postinstfail"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert r.returncode == 1, r.stderr
+    assert (root / "var/db/pkg/dev-util/postinstfail-1/CONTENTS").is_file(), (
+        "the failed postinst cell must be a real merge, not an early error"
+    )
+    assert "Recording dev-util/postinstfail" not in r.stdout
+    assert world.read_text() == before, "world must stay byte-identical"
+
+
+def test_emerge_failed_postinst_then_depclean(emerge_binary, tmp_path):
+    """Backlog #990 (oracle `LLM/evidence/02.990/s0.md` -- host `emerge`
+    3.0.83, the `lone-postinstfail` and `then-depclean` cells on the
+    hermetic #444 root): after the lone failed merge, `emerge --depclean -p`
+    on the same root offers `dev-util/postinstfail`, because the package
+    landed in the vdb but was never world-recorded. The preview must not
+    unmerge anything. Owner decision (b) 2026-12-05: parity, no behaviour
+    change."""
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
+
+    lone = subprocess.run(
+        [str(emerge_binary), "dev-util/postinstfail"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert lone.returncode == 1, lone.stderr
+    vdb_entry = root / "var/db/pkg/dev-util/postinstfail-1"
+    assert vdb_entry.is_dir(), "the failed postinst merge must land in the vdb"
+
+    d = subprocess.run(
+        [str(emerge_binary), "--depclean", "-p"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert d.returncode == 0, d.stderr
+    marker = ">>> These are the packages that would be unmerged:"
+    assert marker in d.stdout, d.stdout
+    block = d.stdout.split(marker, 1)[1]
+    assert "dev-util/postinstfail" in block, d.stdout
+    assert vdb_entry.is_dir(), "a depclean preview must not unmerge"
 
 
 def test_emerge_quiet_verbose_shows_jobs_lines_without_blanks(
@@ -7393,7 +7478,7 @@ def test_emerge_quiet_build_redirects_a_single_job_build_to_the_log(
         if (
             line == ""
             or line == "Calculating dependencies ... done!"
-            or line.startswith("Dependency resolution took (backtrack:")
+            or line.startswith("Dependency resolution took 0.00 s (backtrack:")
         ):
             continue
         assert line.startswith((">>>", "[ebuild", "[blocks", "[nomerge")), repr(line)
@@ -8362,7 +8447,7 @@ def test_emerge_resume_applies_interactive_packages_like_portage(emerge_binary, 
     # Portage 3.0.82.2 (LLM/evidence/2026-10-19-b421/portage.txt, `resume -j2`):
     # the resolution notice and the banner come before the interactive notice.
     assert (
-        "Calculating dependencies ... done!\nDependency resolution took .\n\n"
+        "Calculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n"
         "*** Resuming merge...\n"
         ">>> Sending package output to stdio due to interactive package(s):\n\n"
         f"  dev-libs/interactivemergepkg-1.0 for {root}/\n\n"
@@ -12854,7 +12939,7 @@ def _fetchonly_root(tmp_path):
 _FETCHONLY_LISTING = (
     "\nThese are the packages that would be fetched, in order:\n\n"
     "Calculating dependencies ... done!\n"
-    "Dependency resolution took (backtrack: 0/20).\n\n\n"
+    "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
     "https://example.invalid/probe-1.tar.gz \n"
 )
 
@@ -12877,7 +12962,7 @@ def test_emerge_fetchonly_matches_portage(emerge_binary, tmp_path, argv, ok):
     the download, and exits 1 with `>>> Failed to emerge` when the fetch fails, leaving
     the vdb alone. Every expected byte was captured from Portage 3.0.82.2 on this very
     root (`LLM/evidence/2026-10-18-401-s0/portage-cells.txt` in portuale), modulo the
-    wall-clock seconds portuale cuts (both the `Fetching` and the `Failed to
+    wall-clock seconds fixed to 0.00 by `PORTUALE_DETERMINISTIC` (both the `Fetching` and the `Failed to
     emerge` lines carry Portage's trailing `/` on `ROOT` since backlog #566 and
     #574).
 
@@ -12909,7 +12994,7 @@ def test_emerge_fetchonly_matches_portage(emerge_binary, tmp_path, argv, ok):
     root_dir = str(tmp_path / "root")
     header = (
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n\n\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
     )
     fetching = f">>> Fetching (1 of 1) dev-util/fetchprobe-1::fetchrepo for {root_dir}/\n"
     downloading = ">>> Downloading 'https://example.invalid/probe-1.tar.gz'\n"
@@ -13072,7 +13157,7 @@ def test_emerge_resume_fetchonly_fetches_without_merging_like_portage(
     nothing (`-p` lists the URIs); the saved resume list stays. portuale used to
     run the whole merge. Expected bytes captured on Portage 3.0.82.2
     (`LLM/evidence/2026-10-19-b415/resume-portage.txt` in portuale), modulo the
-    wall-clock seconds portuale cuts and the colour of
+    wall-clock seconds fixed to 0.00 by `PORTUALE_DETERMINISTIC` and the colour of
     the verify line (`NOCOLOR=yes` here) — the trailing `/` Portage puts on
     `ROOT` now matches since backlog #566."""
     root = _fetchonly_root(tmp_path)
@@ -13099,7 +13184,7 @@ def test_emerge_resume_fetchonly_fetches_without_merging_like_portage(
     saved = (tmp_path / "root/var/cache/edb/mtimedb").read_bytes()
     result = run(argv, good)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    head = "Calculating dependencies ... done!\nDependency resolution took .\n\n*** Resuming merge...\n"
+    head = "Calculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n*** Resuming merge...\n"
     if "-pf" in argv:
         assert result.stdout == (
             "\nThese are the packages that would be fetched, in order:\n\n"
@@ -13337,7 +13422,7 @@ def test_emerge_fetchonly_getbinpkg_lists_and_downloads_the_remote_binary_like_p
         listing = (
             "\nThese are the packages that would be fetched, in order:\n\n"
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
         )
         uri = f"http://127.0.0.1:{port}/dev-libs/gpkgreadpkg-1.0.gpkg.tar\n"
         result = run("-pf", "--getbinpkg")
@@ -13347,7 +13432,7 @@ def test_emerge_fetchonly_getbinpkg_lists_and_downloads_the_remote_binary_like_p
 
         header = (
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
             f">>> Fetching (1 of 1) dev-libs/gpkgreadpkg-1.0::fetchrepo for {tmp_path / 'root'}/\n"
         )
         verify = (
@@ -13436,7 +13521,7 @@ def test_emerge_fetchonly_getbinpkg_runs_fetchcommand_and_names_every_digest(
         name = "gpkgreadpkg-1.0.gpkg.tar MD5 SHA1 size ;-) ..."
         assert result.stdout == (
             "Calculating dependencies ... done!\n"
-            "Dependency resolution took (backtrack: 0/20).\n\n\n"
+            "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n\n"
             f">>> Fetching (1 of 1) dev-libs/gpkgreadpkg-1.0::fetchrepo for {tmp_path / 'root'}/\n"
             f" * {name}" + " " * (80 - len(name) - 3 - 7) + "[ ok ]\n"
         )
@@ -13537,7 +13622,7 @@ def test_emerge_keep_going_endgame_matches_portage(emerge_binary, tmp_path):
     )
     sections = [
         f"\n>>> Failed to emerge dev-libs/schedbad-1.0 for {root}/, Log file:\n\n>>>  '{log}'\n",
-        "*** Resuming merge...\nCalculating dependencies ... done!\nDependency resolution took .\n\n",
+        "*** Resuming merge...\nCalculating dependencies ... done!\nDependency resolution took 0.00 s.\n\n",
         dropped,
         f">>> Emerging (1 of 1) dev-libs/schedok-1.0::testrepo for {root}/\n",
         f"\n * Messages for package dev-libs/schedbad-1.0 merged to {root}/:\n\n"
@@ -13562,6 +13647,70 @@ def test_emerge_keep_going_endgame_matches_portage(emerge_binary, tmp_path):
     world = (root / "var/lib/portage/world").read_text().split()
     assert "dev-libs/schedok" in world
     assert "dev-libs/schedbad" not in world and "dev-libs/schedbaddep" not in world
+
+
+def test_emerge_keep_going_resume_checks_the_installed_copy_fully(
+    emerge_binary, tmp_path
+):
+    """Backlog #987: under `--keep-going`, a dependent of the failed upgrade is
+    kept only if an installed copy fully meets its atom (version, slot and
+    sub-slot, USE deps, repo), as Portage's `_resume_depgraph` asks
+    `_select_pkg_from_installed(root, atom)`.
+
+    Expected values from the Portage 3.0.83 capture
+    `LLM/evidence/02.987/s0.md` (portuale repo): `p987fail-1.1` fails in
+    `src_compile`, so `p987sub` (`dev-libs/p987fail:0/2`) and `p987use`
+    (`dev-libs/p987fail[flag]`) are dropped against the installed 0/1 copy,
+    while `p987def` (`dev-libs/p987fail[flag(+)]`, met by the USE default) and
+    `p987ok` (`>=dev-libs/p987fail-1`) merge. The charter ("the user does not
+    lose work") is why a dependent that the installed copy cannot serve must not
+    stay in the plan.
+    """
+    import shutil
+    import textwrap
+
+    root = tmp_path / "root"
+    shutil.copytree(
+        Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore()
+    )
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmpdir")
+    env["NOCOLOR"] = "yes"
+    installed = subprocess.run(
+        [str(emerge_binary), "-1", "=dev-libs/p987fail-1"],
+        capture_output=True, text=True, check=False, env=env,
+        stdin=subprocess.DEVNULL,
+    )
+    assert installed.returncode == 0, (installed.stdout, installed.stderr)
+    vdb = root / "var/db/pkg/dev-libs"
+    assert (vdb / "p987fail-1").is_dir(), sorted(p.name for p in vdb.iterdir())
+
+    result = subprocess.run(
+        [
+            str(emerge_binary), "--keep-going",
+            "dev-libs/p987fail", "dev-libs/p987sub", "dev-libs/p987use",
+            "dev-libs/p987def", "dev-libs/p987ok",
+        ],
+        capture_output=True, text=True, check=False, env=env,
+        stdin=subprocess.DEVNULL,
+    )
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    for sentence in (
+        f"emerge --keep-going: dev-libs/p987sub-1 for {root}/ dropped because"
+        " it requires dev-libs/p987fail:0/2",
+        f"emerge --keep-going: dev-libs/p987use-1 for {root}/ dropped because"
+        " it requires dev-libs/p987fail[flag]",
+    ):
+        # Portage wraps the notice at 75 columns (`textwrap.wrap`, Scheduler.py).
+        notice = "".join(f" * {line}\n" for line in textwrap.wrap(sentence, 75))
+        assert notice in result.stdout, (notice, result.stdout)
+    for kept in ("p987def-1", "p987ok-1", "p987fail-1"):
+        assert (vdb / kept).is_dir(), (kept, sorted(p.name for p in vdb.iterdir()))
+    for dropped in ("p987sub-1", "p987use-1"):
+        assert not (vdb / dropped).exists(), dropped
 
 
 def test_emerge_failed_build_endgame_details_match_portage(emerge_binary, tmp_path):

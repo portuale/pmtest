@@ -1,0 +1,7 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package for #987: dependent on a plain version atom
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=>=dev-libs/p987fail-1
+SLOT=0
+_md5_=01a99c897448480f5dd994b73eab0cb8

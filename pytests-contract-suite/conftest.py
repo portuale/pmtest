@@ -61,6 +61,13 @@ import pytest
 # above.
 _TMP_BASE = os.environ.get("PMTEST_TMPDIR") or os.environ.get("TMPDIR") or "/var/tmp/pmtest"
 os.environ.setdefault("TMPDIR", _TMP_BASE)
+# Plan #989: `PORTUALE_DETERMINISTIC=1` is the one switch that makes a run's
+# output deterministic (the resolution time becomes `0.00`). Default it here,
+# before `import corpus`, so every env built from `dict(os.environ)` carries
+# it and it stays part of corpus.py's import-time host environment (out of
+# every case identity, like $TMPDIR above). `test_deterministic_mode.py`
+# removes it explicitly for the default-mode run.
+os.environ.setdefault("PORTUALE_DETERMINISTIC", "1")
 _BASETEMP = Path(_TMP_BASE) / "pytest-basetemp"
 
 # Backlog #564: the contract suite hides the host's installed system

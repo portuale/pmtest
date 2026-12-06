@@ -5,7 +5,8 @@ A completed `--pretend` resolve prints, before the merge rows, the banner
 order:` under `--tree`, `... merged:` under `--tree --unordered-display`,
 `... built, in order:` under `--buildpkgonly`), then
 `Calculating dependencies ... done!` and the timing line (the wall-clock
-seconds are cut). Oracle: host `emerge` 3.0.82.2, `LLM/evidence/2026-10-21-r463/`.
+seconds are fixed to `0.00` by `PORTUALE_DETERMINISTIC`). Oracle: host
+`emerge` 3.0.82.2, `LLM/evidence/2026-10-21-r463/`.
 `--nodeps` drops the last two lines, `--quiet` drops all three.
 
 The hundreds of older pins describe the merge ROWS; `strip_pretend_preamble`

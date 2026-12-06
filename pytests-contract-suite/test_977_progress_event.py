@@ -5,7 +5,9 @@ JSON progress line per meaningful change and nothing else changes: the
 pretend output stays byte-identical, and a real merge's phases and VDB
 environment never see the variable or the descriptor. The line's field set,
 types and phase vocabulary come from the plan's §5.1 shape, not from
-Portage.
+Portage. Since #983 the same pipe also carries `plan`, `pkg_start` and the
+other structured events; those are graded by `test_983_events.py` and skipped
+here.
 """
 
 import bz2
@@ -75,18 +77,23 @@ def _run_with_event_fd(argv, env, timeout=600):
 
 
 def _progress_lines(raw):
-    """Parses every written line and checks the contract shape.
+    """Parses every written line and checks the contract shape of the
+    `progress` ones.
 
-    Each line must be one JSON object with exactly the §5.1 fields, in order,
-    with the planned types and vocabulary. Returns the parsed objects.
+    The pipe also carries the #983 events (`plan`, `pkg_start`, ...), which
+    `test_983_events.py` grades; this helper ignores them and requires at
+    least one `progress` line. Each such line must be one JSON object with
+    exactly the §5.1 fields, in order, with the planned types and
+    vocabulary. Returns the parsed progress objects.
     """
     lines = [line for line in raw.decode("utf-8").splitlines() if line.strip()]
-    assert lines, "the event pipe received no progress line"
+    assert lines, "the event pipe received no event line"
     parsed = []
     for line in lines:
         event = json.loads(line)
+        if event.get("ev") != "progress":
+            continue
         assert list(event) == PROGRESS_FIELDS, event
-        assert event["ev"] == "progress", event
         assert isinstance(event["ev"], str)
         assert isinstance(event["phase"], str)
         assert event["phase"] in PROGRESS_PHASES, event
@@ -95,6 +102,7 @@ def _progress_lines(raw):
             assert event[field] >= 0, event
         assert event["restarts"] <= event["max_restarts"], event
         parsed.append(event)
+    assert parsed, "the event pipe received no progress line"
     return parsed
 
 
@@ -114,6 +122,33 @@ def test_the_progress_event_keeps_pretend_output_byte_identical(
     assert with_result.stdout == without.stdout
     assert with_result.stderr == without.stderr
     assert _progress_lines(events)
+
+
+def test_982_pubgrub_progress(emerge_binary, fixture_env):
+    """`--solver=pubgrub` reports the bridge's own work instead of leaving
+    `nodes`/`deps` at 0. The last progress line of a pretend `@world` update
+    carries both counters, the line keeps the §5.1 shape, and stdout/stderr
+    stay byte-identical to the same run without the event pipe."""
+    argv = [
+        str(emerge_binary),
+        "-p",
+        "--solver=pubgrub",
+        "-uDN",
+        "@world",
+    ]
+    baseline_env = dict(fixture_env)
+    baseline_env.pop("PORTUALE_EVENT_FD", None)
+    without = subprocess.run(argv, capture_output=True, env=baseline_env)
+
+    with_result, events, _, _ = _run_with_event_fd(argv, baseline_env)
+    assert with_result.returncode == without.returncode, with_result.stderr
+    assert with_result.stdout == without.stdout
+    assert with_result.stderr == without.stderr
+
+    parsed = _progress_lines(events)
+    last = parsed[-1]
+    assert last["nodes"] > 0, last
+    assert last["deps"] > 0, last
 
 
 def test_a_real_merge_hides_the_event_fd_and_variable_from_the_phase(

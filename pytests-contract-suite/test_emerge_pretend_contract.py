@@ -53,6 +53,14 @@ from conftest import (
 )
 from pretend_preamble import strip_pretend_preamble, strip_zero_size_suffix
 
+# Plan #989: the suite's deterministic switch (`conftest.py` defaults it in
+# `os.environ`). The hermetic envs below are built from scratch rather than
+# `fixture_env()`, so they carry it themselves -- a few of their tests pin
+# the `Dependency resolution took ...` line.
+_DETERMINISTIC_ENV = {
+    "PORTUALE_DETERMINISTIC": os.environ.get("PORTUALE_DETERMINISTIC", "1")
+}
+
 # (description, args, expected_exit_code) -- exit codes: 0 success,
 # 1 resolution/parse error OR autounmask config change still needed
 # (Portage `action_build`: `if not success: return 1` fires for any
@@ -3249,15 +3257,15 @@ def _assert_abort_preamble(stdout: str) -> None:
     (`lib/_emerge/depgraph.py:12122`) opens the banner with `\n`; the
     non-tty capture of `--pretend dev-libs/missingdep` (staged fixtures)
     shows `b"\\nThese are the packages that would be merged, in order:\\n\\n..."`."""
-    # Determinism cut: the wall-clock seconds Portage prints are omitted
+    # `PORTUALE_DETERMINISTIC` fixes the wall-clock seconds to `0.00`
     # (byte-identical repeated runs are a jointly-owned gate); the line
-    # carries the `backtrack: N/M` signal only.
+    # keeps the `backtrack: N/M` signal.
     lines = stdout.splitlines()
     assert lines[0] == ""
     assert lines[1] == "These are the packages that would be merged, in order:"
     assert lines[2] == ""
     assert lines[3] == "Calculating dependencies ... done!"
-    assert lines[4].startswith("Dependency resolution took (backtrack: ") and lines[4].endswith(").")
+    assert lines[4].startswith("Dependency resolution took 0.00 s (backtrack: ") and lines[4].endswith(").")
 
 
 # ` for <root>` suffix of the last `_run` call's unsatisfied-dependency
@@ -3473,11 +3481,11 @@ def _assert_harvested(result: subprocess.CompletedProcess) -> None:
 
 # Backlog #406: Portage prints the resolution notice before a top-level all-masked abort
 # under `-p` too (`LLM/evidence/2026-10-15-346-s0/a/a02-masked-top-p-portage.stdout`; the
-# wall-clock seconds are cut).
+# wall-clock seconds are fixed to 0.00 by `PORTUALE_DETERMINISTIC`).
 _TOP_LEVEL_ABORT_STDOUT = (
     "\nThese are the packages that would be merged, in order:\n\n"
     "Calculating dependencies ... done!\n"
-    "Dependency resolution took (backtrack: 0/20).\n\n"
+    "Dependency resolution took 0.00 s (backtrack: 0/20).\n\n"
 )
 
 
@@ -4336,7 +4344,7 @@ def test_unbreakable_build_time_cycle_prints_the_circular_deps_error(
     assert rust.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 1/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 1/20).\n"
         "\n"
         f'[nomerge       ] dev-libs/hardcyclea-1.0::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/hardcycleb-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -4420,7 +4428,7 @@ def test_softened_build_time_cycle_reports_the_persisting_ring(
     assert rust.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 1/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 1/20).\n"
         "\n"
         f'[nomerge       ] dev-libs/sbrA-1.0::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/sbrB-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -4475,7 +4483,7 @@ def test_mixed_priority_cycle_prints_each_edge_portage_label(
     assert rust.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 1/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 1/20).\n"
         "\n"
         f'[nomerge       ] dev-libs/slopcyca-1.0::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/slopcycb-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -4670,7 +4678,7 @@ def test_circular_dep_four_ring_reports_redisplay_suggestion_and_lot_of_cycles(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 1/20).",
+        "Dependency resolution took 0.00 s (backtrack: 1/20).",
         "",
         f'[nomerge       ] dev-libs/cyc4a-1.0::testrepo to {fixture_env["ROOT"]} USE=\"x\" ',
         f'[ebuild  N     ]  dev-libs/cyc4b-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB',
@@ -5162,7 +5170,7 @@ def test_pretend_success_prints_the_resolution_preamble_like_portage(emerge_bina
         return r.stdout
 
     banner = "\nThese are the packages that would be merged, in order:\n\n"
-    calc = "Calculating dependencies ... done!\nDependency resolution took (backtrack: 0/20).\n\n"
+    calc = "Calculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 0/20).\n\n"
     row = f'[ebuild  N     ] dev-libs/newpkg-1.0 to {fixture_env["ROOT"]}\n'
     assert run("dev-libs/newpkg") == banner + calc + row
     assert run("--nodeps", "dev-libs/newpkg") == banner + row
@@ -5201,7 +5209,7 @@ def test_top_level_miss_prints_the_preamble_and_similar_names_like_portage(emerg
                               text=True, env=fixture_env, check=False)
 
     banner = "\nThese are the packages that would be merged, in order:\n\n"
-    calc = "Calculating dependencies ... done!\nDependency resolution took (backtrack: 0/20).\n\n"
+    calc = "Calculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 0/20).\n\n"
     for atom in ("dev-libs/nosuchpkg", "nosuchpkg"):
         r = run(atom)
         assert r.returncode == 1
@@ -5730,7 +5738,7 @@ def test_or_group_resolves_a_use_unsatisfiable_but_unmasked_alternative(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/unsatusealt-1.0 to {fixture_env["ROOT"]} USE="unsatuseorflag" ',
         f'[ebuild  N     ] dev-libs/unsatuseor-1.0 to {fixture_env["ROOT"]}',
@@ -5809,7 +5817,7 @@ def test_deep_walk_dispatches_or_group_through_the_same_unsat_use_bins_as_the_ma
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/unsatusealt-1.0 to {fixture_env["ROOT"]} USE="unsatuseorflag" ',
         f'[ebuild  N     ] dev-libs/unsatuseinstconsumer-1.0 to {fixture_env["ROOT"]}',
@@ -6030,7 +6038,7 @@ def test_or_group_unsat_use_installed_bin_keys_on_the_targeted_slot_not_just_cp(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild   R    ] dev-libs/unsatuseslotother-1.0 to {fixture_env["ROOT"]} USE="unsatuseorflag*" ',
         f'[ebuild  N     ] dev-libs/unsatuseslot-1.0 to {fixture_env["ROOT"]}',
@@ -6086,7 +6094,7 @@ def test_or_group_use_mask_violation_demotes_to_other_never_selected(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/unsatuseordertarget-1.0 to {fixture_env["ROOT"]} USE="unsatuseorflag unsatuseotherflag" ',
         f'[ebuild  N     ] dev-libs/unsatusemasked-1.0 to {fixture_env["ROOT"]}',
@@ -6715,7 +6723,11 @@ def _wildcard_mask_configroot(tmp_path, fixtures_root, mask_line):
     # updates here, as Portage does on a fresh root, and prints the
     # block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize("mask_line", ["dev-libs/fo*", "*-libs/f*o", "*/*:0"])
@@ -6776,7 +6788,11 @@ def _t341_configroot(tmp_path, fixtures_root):
     # applies the fixture updates here (as Portage does on a fresh root)
     # and prints the block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def _t341_masked(emerge_binary, env, cell, reason):
@@ -7091,7 +7107,7 @@ def test_s4_eapi7_allows_use_dep_defaults(emerge_binary, tmp_path, fixtures_root
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/t341-dep-1 to {env["ROOT"]} USE="x" ',
         f'[ebuild  N     ] app-misc/t341-eapi7-1 to {env["ROOT"]}',
@@ -8007,7 +8023,15 @@ def _t341_profile_configroot(tmp_path, fixtures_root, repo="repo-341", layout=No
     # the record the run applies the fixture updates here, as Portage
     # does on a fresh root, and prints the block.
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}, cfg, dst
+    return (
+        {
+            **_DETERMINISTIC_ENV,
+            "PORTAGE_CONFIGROOT": str(cfg),
+            "ROOT": str(cfg),
+        },
+        cfg,
+        dst,
+    )
 
 
 def _t341_normalize(text, cfg, dst, fixtures_root):
@@ -8327,7 +8351,14 @@ def _t341_user_configroot(tmp_path, fixtures_root):
     # Steady state for this scratch ROOT (the shared repos resolve to
     # the fixture paths).
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}, cfg
+    return (
+        {
+            **_DETERMINISTIC_ENV,
+            "PORTAGE_CONFIGROOT": str(cfg),
+            "ROOT": str(cfg),
+        },
+        cfg,
+    )
 
 
 def test_s6_user_config_validates_each_file_like_portage(
@@ -9101,7 +9132,7 @@ def test_s2_cross_file_minus_cancels_like_portage(
             ["--oneshot", "dev-libs/bareacceptkeywordspkg"],
             [
                 "Calculating dependencies ... done!",
-                "Dependency resolution took (backtrack: 0/20).",
+                "Dependency resolution took 0.00 s (backtrack: 0/20).",
                 "",
             ],
             id="oneshot",
@@ -9113,7 +9144,7 @@ def test_s2_cross_file_minus_cancels_like_portage(
                 "These are the packages that would be merged, in order:",
                 "",
                 "Calculating dependencies ... done!",
-                "Dependency resolution took (backtrack: 0/20).",
+                "Dependency resolution took 0.00 s (backtrack: 0/20).",
                 "",
             ],
             id="ask-verbose",
@@ -9135,7 +9166,7 @@ def test_s7_abort_masked_top_level_prints_resolution_notice(
     `emerge --ask=n -v --package-moves=n
     dev-libs/bareacceptkeywordspkg` (cell `a04-masked-top-ask-portage.stdout`:
     the header plus the two lines, rc 1). The wall-clock seconds
-    Portage prints are cut per the determinism convention; only the
+    Portage prints are fixed to 0.00 by the switch; only the
     `backtrack: 0/20` signal is asserted. The hermetic root below
     replays the same shape (`--package-moves=n` changes nothing
     observable here). The `-p`/`-pv` all-masked arm stays silent by the
@@ -9667,7 +9698,7 @@ def test_s8_named_set_prints_validation_failed_after_merge_list(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/t341-dep-1 to {env["ROOT"]} USE="x" ',
     ]
@@ -9708,7 +9739,7 @@ def test_s8_selected_drops_bad_world_lines_silently(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/t341-dep-1 to {env["ROOT"]} USE="x" ',
     ]
@@ -9767,7 +9798,7 @@ def test_autounmask_use_resolves_a_dependency_use_dep_mismatch(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
                                              f'[ebuild  N     ] dev-libs/useflagpkg-1.0 to {fixture_env["ROOT"]} USE="-foo -missingflag" ',
                                              f'[ebuild  N     ] dev-libs/usedeprejectedpkg-1.0 to {fixture_env["ROOT"]}',
@@ -9813,7 +9844,7 @@ def test_autounmask_backward_cascade_re_resolves_an_already_resolved_slot(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/aucascleaf-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/aucascmid-1.0 to {fixture_env["ROOT"]} USE="cascade" ',
@@ -9838,7 +9869,7 @@ def test_autounmask_backward_cascade_re_resolves_an_already_resolved_slot(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 1/20).",
+        "Dependency resolution took 0.00 s (backtrack: 1/20).",
         "",
         f'[ebuild  N     ] dev-libs/aucascleaf-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/aucascmid-1.0 to {fixture_env["ROOT"]} USE="cascade" ',
@@ -9917,7 +9948,7 @@ def test_autounmask_flip_revealed_disjunction_defers_to_the_drained_graph(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/pg398-y-1::testrepo to {fixture_env["ROOT"]} 0 KiB',
         f'[ebuild  N     ] dev-libs/pg398-a-1::testrepo to {fixture_env["ROOT"]} USE="flip" 0 KiB',
@@ -9951,7 +9982,7 @@ def test_autounmask_flip_revealed_disjunction_defers_to_the_drained_graph(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 1/20).",
+        "Dependency resolution took 0.00 s (backtrack: 1/20).",
         "",
     ]
     assert ab_lines[6:] == rust.stdout.splitlines()[6:]
@@ -10004,7 +10035,7 @@ def test_autounmask_breakage_abandons_autounmask_when_a_flag_is_wanted_both_ways
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/aubreaksub-1.0 to {fixture_env["ROOT"]} USE="brk" ',
         f'[ebuild  N     ] dev-libs/aubreakwant-1.0 to {fixture_env["ROOT"]}',
@@ -10076,7 +10107,7 @@ def test_autounmask_keyword_backward_cascade_re_resolves_a_slot_to_a_masked_vers
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N    ~] dev-libs/kwbackmid-2.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/kwbacktop-1.0 to {fixture_env["ROOT"]}',
@@ -10114,7 +10145,7 @@ def test_autounmask_levels_unmask_two_categories_at_once_on_the_same_version(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N    ~] dev-libs/multimaskdep-2.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/multimaskconsumer-1.0 to {fixture_env["ROOT"]}',
@@ -10160,7 +10191,7 @@ def test_autounmask_levels_prefer_license_over_a_higher_keyword_masked_version(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N     ] dev-libs/levelpkg-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/levelconsumer-1.0 to {fixture_env["ROOT"]}',
@@ -10236,7 +10267,7 @@ def test_autounmask_keep_keywords_n_takes_the_newest_via_unstable_keywords(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild  N    ~] dev-libs/akk0b-1 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/akk0a-2 to {fixture_env["ROOT"]}',
@@ -10306,7 +10337,7 @@ def test_autounmask_use_backtrack_pristine_world_keeps_the_newest(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/2).",
+        "Dependency resolution took 0.00 s (backtrack: 0/2).",
         "",
         f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {fixture_env["ROOT"]} USE=\"x*\" ',
         f'[ebuild     U  ] dev-libs/abk0a-3 [1] to {fixture_env["ROOT"]}',
@@ -10371,7 +10402,7 @@ def test_autounmask_use_backtrack_world_bound_falls_back_to_the_older(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 2/2).",
+        "Dependency resolution took 0.00 s (backtrack: 2/2).",
         "",
         f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {env["ROOT"]} USE=\"x* y*\" ',
         f'[ebuild     U  ] dev-libs/abk0a-2 [1] to {env["ROOT"]}',
@@ -10455,7 +10486,7 @@ def test_613_world_bound_reports_the_slot_conflict(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        f"Dependency resolution took (backtrack: {count}).",
+        f"Dependency resolution took 0.00 s (backtrack: {count}).",
         "",
         f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {root} USE="x*"',
         f"[ebuild     U  ] dev-libs/abk0a-3 [1] to {root}",
@@ -10527,7 +10558,7 @@ def test_613_world_bound_backtracks_over_both_choices(
     rust = _run([str(emerge_binary)], ["--pretend", *extra, "dev-libs/abk0d"], env)
     assert rust.returncode == 1
     lines = rust.stdout.splitlines()
-    assert f"Dependency resolution took (backtrack: {count})." in lines
+    assert f"Dependency resolution took 0.00 s (backtrack: {count})." in lines
     assert [ln.rstrip() for ln in lines if ln.startswith("[ebuild")] == [
         f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {root} USE="x* y*"',
         f"[ebuild     U  ] dev-libs/abk0a-2 [1] to {root}",
@@ -10903,7 +10934,7 @@ def test_required_use_violated_top_level_aborts_the_whole_run(emerge_binary, fix
     assert result.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
     )
     assert result.stderr.strip() == (
@@ -10937,7 +10968,7 @@ def test_required_use_violated_dependency_still_aborts_the_whole_run(
     assert result.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
     )
     assert result.stderr.strip() == (
@@ -10977,7 +11008,7 @@ def test_required_use_violations_are_collected_across_the_whole_walk_not_just_th
     assert result.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
     )
     assert result.stderr.strip() == (
@@ -11047,7 +11078,7 @@ def test_autounmask_suggests_a_keyword_once_explicitly_enabled(emerge_binary, fi
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N    ~] dev-libs/autounmaskkeywordpkg-1.0 to {fixture_env["ROOT"]}\n'
     )
@@ -11122,7 +11153,7 @@ def test_autounmask_only_reshows_the_merge_list(emerge_binary, fixture_env):
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N    ~] dev-libs/autounmaskkeywordpkg-1.0 to {fixture_env["ROOT"]}\n'
     )
@@ -11153,7 +11184,7 @@ def test_autounmask_only_reshows_the_merge_list(emerge_binary, fixture_env):
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N     ] dev-libs/newpkg-1.0 to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ] dev-libs/hiddendep-1.0 to {fixture_env["ROOT"]}\n'
@@ -11237,7 +11268,7 @@ def test_autounmask_dependency_gets_a_keyword_suggestion_once_enabled(emerge_bin
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N    ~] dev-libs/autounmaskkeywordpkg-1.0 to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ] dev-libs/autounmaskdepconsumer-1.0 to {fixture_env["ROOT"]}\n'
@@ -11320,7 +11351,7 @@ def test_autounmask_license_resolves_a_eula_masked_dependency(emerge_binary, fix
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N     ] dev-libs/licensemaskedpkg-1.0 to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ] dev-libs/licensemaskedconsumer-1.0 to {fixture_env["ROOT"]}\n'
@@ -11407,7 +11438,7 @@ def test_autounmask_keep_masks_n_unmasks_a_package_mask(emerge_binary, fixture_e
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N    #] dev-libs/hardmaskedpkg-1.0 to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ] dev-libs/maskmaskedconsumer-1.0 to {fixture_env["ROOT"]}\n'
@@ -11460,7 +11491,7 @@ def test_autounmask_proposes_unmask_for_masked_dep(emerge_binary, fixture_env):
     `--autounmask-keep-masks=y` (alone or with `--autounmask`) keep the
     plain masked block with no rows. Backlog #462: the header
     (`These are the packages…` / `Calculating…` / `Dependency resolution
-    took…`, wall-clock seconds cut per the determinism convention) prints
+    took…`, wall-clock seconds fixed to 0.00 by `PORTUALE_DETERMINISTIC`) prints
     before the rows, and the unmask block carries Portage's
     `getmaskingreason` lines (`# <file>:` + the file's comment block).
     Oracle: `LLM/evidence/2026-10-21-f462/portage.txt` cells c1 (this pin)
@@ -11475,7 +11506,7 @@ def test_autounmask_proposes_unmask_for_masked_dep(emerge_binary, fixture_env):
         "\nThese are the packages that would be merged, in order:\n"
         "\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/20).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/20).\n"
         "\n"
         f'[ebuild  N    #] dev-libs/maskeddep-1.0 to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ] dev-libs/maskneedpkg-1.0 to {fixture_env["ROOT"]}\n'
@@ -12202,7 +12233,11 @@ def _binscan_configroot(tmp_path, fixtures_root, binpkg_files, packages_text=Non
     else:
         (pkgdir / "Packages").write_text(packages_text)
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def test_pkgdir_directory_scan_resolves_a_binpkg_with_no_packages_index(
@@ -13106,7 +13141,12 @@ def _multi_instance_tree(tmp_path, remote_builds, local_builds=()):
             f"TIMESTAMP: 0\nVERSION: 0\nPACKAGES: {len(local_builds)}\n\n{entries(local_builds)}"
         )
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg), "PKGDIR": str(pkgdir)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PKGDIR": str(pkgdir),
+    }
 
 
 def test_getbinpkg_multi_instance_walks_the_selected_builds_own_deps(
@@ -13218,7 +13258,11 @@ def _slotop_pin_tree(tmp_path):
     (cfg / "etc/portage/make.conf").write_text(f'PKGDIR="{tmp_path / "pkgdir"}"\nFEATURES="-news"\n')
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/default")
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize(
@@ -13322,7 +13366,11 @@ def _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild):
     )
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/default")
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 @pytest.mark.parametrize(
@@ -13438,7 +13486,12 @@ def _slotop_new_slot_tree(tmp_path):
         "RDEPEND: dev-libs/mislot:0/1=\nREPO: main\nSIZE: 4096\nSLOT: 0\nUSE:\n\n"
     )
     write_repo_categories(repo)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg), "PKGDIR": str(pkgdir)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PKGDIR": str(pkgdir),
+    }
 
 
 def test_update_does_not_rebuild_a_consumer_whose_ebuild_pins_the_old_slot(
@@ -22224,7 +22277,7 @@ def test_deep_walk_evaluates_conditional_use_deps_against_the_installed_vdb_use(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
         f'[ebuild   R    ] dev-libs/deepusedepchild-1.0 to {fixture_env["ROOT"]} USE="-flip*" ',
         f'[ebuild  N     ] dev-libs/deepusedepconsumer-1.0 to {fixture_env["ROOT"]}',
@@ -23273,8 +23326,8 @@ def test_colored_abort_preamble_and_masked_block(emerge_binary, fixture_env):
     `lib/_emerge/depgraph.py:12122-12127`, `:12143`, `:6993-6999`.)
     The suite runs with ROOT == running root, so Portage's ` for <root>/`
     suffix (a recorded cut) is absent from both sides here; the wall-clock
-    seconds are portuale's determinism cut (`took` + the empty escape
-    pair, see the `timing_line` doc comment)."""
+    seconds are fixed to `0.00` by `PORTUALE_DETERMINISTIC`, inside the same
+    escape pair (see the `timing_line` doc comment)."""
     result = _run(
         [str(emerge_binary)], ["--pretend", "--color=y", "dev-libs/maskedpkg"], fixture_env
     )
@@ -23282,7 +23335,7 @@ def test_colored_abort_preamble_and_masked_block(emerge_binary, fixture_env):
     assert result.stdout == (
         "\n\x1b[32mThese are the packages that would be merged, in order:\x1b[39;49;00m\n\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took \x1b[32m\x1b[39;49;00m s (backtrack: 0/20).\n\n"
+        "Dependency resolution took \x1b[32m0.00\x1b[39;49;00m s (backtrack: 0/20).\n\n"
     )
     assert result.stderr == (
         '\n!!! \x1b[31;01mAll ebuilds that could satisfy \x1b[39;49;00m'
@@ -23316,7 +23369,7 @@ def test_colored_missing_dependency_block(emerge_binary, fixture_env):
     assert result.stdout == (
         "\n\x1b[32mThese are the packages that would be merged, in order:\x1b[39;49;00m\n\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took \x1b[32m\x1b[39;49;00m s (backtrack: 1/20).\n\n"
+        "Dependency resolution took \x1b[32m0.00\x1b[39;49;00m s (backtrack: 1/20).\n\n"
     )
     assert result.stderr == (
         '\nemerge: there are no ebuilds to satisfy \x1b[32;01m"dev-libs/doesnotexist-anywhere"\x1b[39;49;00m.\n'
@@ -23342,7 +23395,7 @@ def test_colored_mid_resolve_masked_dependency_block(emerge_binary, fixture_env)
     assert result.stdout == (
         "\n\x1b[32mThese are the packages that would be merged, in order:\x1b[39;49;00m\n\n"
         "Calculating dependencies ... done!\n"
-        "Dependency resolution took \x1b[32m\x1b[39;49;00m s (backtrack: 1/20).\n\n"
+        "Dependency resolution took \x1b[32m0.00\x1b[39;49;00m s (backtrack: 1/20).\n\n"
     )
     assert result.stderr == (
         '\n!!! \x1b[31;01mAll ebuilds that could satisfy \x1b[39;49;00m'
@@ -30343,13 +30396,13 @@ def test_or_pick_direct_target_backtrack0_reports_the_self_cycle(
 # ROOT value is recomputed here -- identical to the fixture's
 # (`conftest.FIXTURES_ROOT`, the committed fixtures tree).
 _AUB0_ROOT = str(Path(__file__).resolve().parent.parent / "fixtures")
-_AUB0_HDR = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 0/20).\n\n'
-_AUB0_TEXT_0 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 0/20).\n\n'
+_AUB0_HDR = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 0/20).\n\n'
+_AUB0_TEXT_0 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 0/20).\n\n'
 _AUB0_TEXT_1 = '\nemerge: there are no ebuilds built with USE flags to satisfy "dev-libs/aub0d[-foo]".\n!!! One of the following packages is required to complete your request:\n- dev-libs/aub0d-0::testrepo (Change USE: -foo)\n(dependency required by "dev-libs/aub0a-0::testrepo" [ebuild])\n(dependency required by "dev-libs/aub0a" [argument])\n'
-_AUB0_TEXT_2 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 2/20).\n\n'
-_AUB0_TEXT_3 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 2/20).\n\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously. You may want to try a larger value of\nthe --backtrack option, such as --backtrack=30, in order to see if\nthat will solve this conflict automatically.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
-_AUB0_TEXT_4 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 3/20).\n\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously. You may want to try a larger value of\nthe --backtrack option, such as --backtrack=30, in order to see if\nthat will solve this conflict automatically.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
-_AUB0_TEXT_5 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took (backtrack: 1/20).\n\n'
+_AUB0_TEXT_2 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 2/20).\n\n'
+_AUB0_TEXT_3 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 2/20).\n\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously. You may want to try a larger value of\nthe --backtrack option, such as --backtrack=30, in order to see if\nthat will solve this conflict automatically.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
+_AUB0_TEXT_4 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 3/20).\n\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously. You may want to try a larger value of\nthe --backtrack option, such as --backtrack=30, in order to see if\nthat will solve this conflict automatically.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
+_AUB0_TEXT_5 = '\nThese are the packages that would be merged, in order:\n\nCalculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: 1/20).\n\n'
 _AUB0_TEXT_6 = _AUB0_HDR + f'[ebuild  N     ] dev-libs/aub0d-0 to {_AUB0_ROOT} USE="-foo" \n[ebuild  N     ] dev-libs/aub0d-1 to {_AUB0_ROOT} USE="-bar" \n[ebuild  N     ] dev-libs/aub0c-0 to {_AUB0_ROOT}\n[ebuild  N     ] dev-libs/aub0a-0 to {_AUB0_ROOT}\n[ebuild  N     ] dev-libs/aub0b-0 to {_AUB0_ROOT}\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="-foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n    dev-libs/aub0d[-foo] required by (dev-libs/aub0a-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^^                                                                                                \n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
 _AUB0_TEXT_7 = '\nThe following USE changes are necessary to proceed:\n (see "package.use" in the portage(5) man page for more details)\n# required by dev-libs/aub0a-0::testrepo\n# required by dev-libs/aub0a (argument)\n=dev-libs/aub0d-0 -foo\n\n * In order to avoid wasting time, backtracking has terminated early\n * due to the above autounmask change(s). The --autounmask-backtrack=y\n * option can be used to force further backtracking, but there is no\n * guarantee that it will produce a solution.\n'
 _AUB0_TEXT_8 = _AUB0_HDR + f'[ebuild  N     ] dev-libs/aub0d-0 to {_AUB0_ROOT} USE="-foo" \n[ebuild  N     ] dev-libs/aub0d-1 to {_AUB0_ROOT} USE="-bar" \n[ebuild  N     ] dev-libs/aub0a-0 to {_AUB0_ROOT}\n[ebuild  N     ] dev-libs/aub0c-0 to {_AUB0_ROOT}\n[ebuild  N     ] dev-libs/aub0b-0 to {_AUB0_ROOT}\n\n!!! Multiple package instances within a single package slot have been pulled\n!!! into the dependency graph, resulting in a slot conflict:\n\ndev-libs/aub0d:0\n\n  (dev-libs/aub0d-0:0/0::testrepo, ebuild scheduled for merge) USE="-foo" ELIBC="glibc" pulled in by\n    dev-libs/aub0d[foo] required by (dev-libs/aub0b-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^                                                                                                \n    dev-libs/aub0d[-foo] required by (dev-libs/aub0a-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n                   ^^^^                                                                                                \n\n  (dev-libs/aub0d-1:0/0::testrepo, ebuild scheduled for merge) USE="-bar" ELIBC="glibc" pulled in by\n    >=dev-libs/aub0d-1 required by (dev-libs/aub0c-0:0/0::testrepo, ebuild scheduled for merge) USE="" ELIBC="glibc"\n    ^^               ^                                                                                               \n\n\nIt may be possible to solve this problem by using package.mask to\nprevent one of those packages from being selected. However, it is also\npossible that conflicting dependencies exist such that they are\nimpossible to satisfy simultaneously.  If such a conflict exists in\nthe dependencies of two different packages, then those packages can\nnot be installed simultaneously.\n\nFor more information, see MASKED PACKAGES section in the emerge man\npage or refer to the Gentoo Handbook.\n\n'
@@ -30567,7 +30620,7 @@ def test_266_minimize_children_matches_use_deps_against_candidate_use(
         "These are the packages that would be merged, in order:",
         "",
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
     ]
     assert sorted(rust.stdout.splitlines()[6:]) == [
@@ -31016,7 +31069,7 @@ def test_278_printed_cycle_starts_where_portages_shortest_cycle_starts(
     assert r.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/0).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/0).\n"
         "\n"
         f'[nomerge       ] dev-util/u278make-1::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  dev-libs/u278json-1::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -31222,7 +31275,11 @@ def _t348_configroot(tmp_path, fixtures_root):
     # Steady state for this scratch ROOT (the repos resolve to the
     # fixture paths; the repo-348 overlay carries no updates file).
     seed_updates_record(cfg)
-    return {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    return {
+        **_DETERMINISTIC_ENV,
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+    }
 
 
 def _all_masked_eapi(atom: str, cpv: str, reason: str, binary: bool = False) -> str:
@@ -31338,7 +31395,7 @@ def test_t348_s5_unsupported_eapi_oneshot_and_buildpkgonly_mask(
     assert result.returncode == 1
     assert result.stdout.splitlines() == [
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
     ]  # #346 S7: Portage prints the notice before the masked block
     assert result.stderr.strip() == _all_masked_eapi(
@@ -31350,7 +31407,7 @@ def test_t348_s5_unsupported_eapi_oneshot_and_buildpkgonly_mask(
     assert result.returncode == 1
     assert result.stdout.splitlines() == [
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
     ]  # #346 S7: Portage prints the notice before the masked block
     assert result.stderr.strip() == _all_masked_eapi(
@@ -31481,7 +31538,7 @@ def test_t348_s5_binpkg_with_unsupported_eapi_is_masked(
     assert result.returncode == 1
     assert result.stdout.splitlines() == [
         "Calculating dependencies ... done!",
-        "Dependency resolution took (backtrack: 0/20).",
+        "Dependency resolution took 0.00 s (backtrack: 0/20).",
         "",
     ]  # #346 S7: Portage prints the notice before the masked block
     assert result.stderr.strip() == _all_masked_eapi(
@@ -35885,7 +35942,7 @@ _CDR_SHAPES = {
 
 _CDR_PREAMBLE = (
     "\nThese are the packages that would be merged, in order:\n\n"
-    "Calculating dependencies ... done!\nDependency resolution took (backtrack: {bt}).\n\n"
+    "Calculating dependencies ... done!\nDependency resolution took 0.00 s (backtrack: {bt}).\n\n"
 )
 
 
@@ -37225,7 +37282,7 @@ def test_517b_backtrack0_g216top_remainder_lists_flat_merge_rows_like_portage(
     assert rust.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/0).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/0).\n"
         "\n"
         f'[ebuild  N     ] app-misc/g216top-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
         f'[ebuild  N     ]  dev-libs/g216mid-1.0::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -37263,7 +37320,7 @@ def test_517b_backtrack0_ccd5a_remainder_nests_under_nomerge_like_portage(
     assert rust.stdout == (
         "\nThese are the packages that would be merged, in order:\n"
         "\nCalculating dependencies ... done!\n"
-        "Dependency resolution took (backtrack: 0/0).\n"
+        "Dependency resolution took 0.00 s (backtrack: 0/0).\n"
         "\n"
         f'[nomerge       ] dev-libs/ccd5a-6.1.10.3:6::testrepo to {fixture_env["ROOT"]}\n'
         f'[ebuild  N     ]  virtual/ccd5v-1.6.0:1.6::testrepo to {fixture_env["ROOT"]} 0 KiB\n'
@@ -37958,7 +38015,7 @@ def test_608_plain_deep_reports_the_same_rebuild_with_a_backtrack(
         fixture_env,
     )
     assert got.returncode == 0, got.stdout
-    assert "Dependency resolution took (backtrack: 1/20)." in got.full_stdout, got.full_stdout
+    assert "Dependency resolution took 0.00 s (backtrack: 1/20)." in got.full_stdout, got.full_stdout
     rows = [
         ln.removesuffix(" 0 KiB")
         for ln in got.stdout.splitlines()
@@ -38748,7 +38805,7 @@ def test_656_pinned_transient_with_fresh_encode_consumer_holds_th(
     ), got.stdout
     # The residual slot conflict is the load-bearing proof of the rc-1
     # posture (P1 fails the same way): structural pin, not byte-exact --
-    # the `Dependency resolution took (backtrack: ...)` preamble line is
+    # the `Dependency resolution took 0.00 s (backtrack: ...)` preamble line is
     # deliberately unasserted with the counter.
     assert "These are the packages that would be merged, in order:" in got.stdout
     assert (
@@ -40170,7 +40227,7 @@ def test_805_builds_that_fail_the_same_way_are_masked_in_one_restart(
         f'[ebuild N ] app-misc/u257prov-2:2::testrepo to {env["ROOT"]} 0 KiB',
         f'[binary N ] app-misc/u257par-1-3::testrepo to {env["ROOT"]} 0 KiB',
     ], r.stdout
-    assert "Dependency resolution took (backtrack: 1/20)." in r.stdout, r.stdout
+    assert "Dependency resolution took 0.00 s (backtrack: 1/20)." in r.stdout, r.stdout
 
 
 def test_697_binary_with_a_missing_dependency_falls_back_to_the_ebuild(

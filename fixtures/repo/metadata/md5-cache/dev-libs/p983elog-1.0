@@ -1,0 +1,6 @@
+DEFINED_PHASES=install postinst
+DESCRIPTION=fixture package: pkg_postinst emits one elog and one ewarn (#983)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=8411f63d4432a4a9270280ef2b591774
