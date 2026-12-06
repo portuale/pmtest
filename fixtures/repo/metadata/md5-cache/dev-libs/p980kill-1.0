@@ -1,0 +1,6 @@
+DEFINED_PHASES=install preinst
+DESCRIPTION=fixture package: deterministic kill window inside the merge (#993 probe)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=ea4065f03270fc0fa84ace79e0bd85e1
