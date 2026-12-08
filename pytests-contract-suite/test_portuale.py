@@ -790,16 +790,16 @@ def test_mrg_remote_preflight_known_host_stays_quiet(
     assert "Permanently added" not in second.stdout
 
 
-def test_mrg_remote_unreachable_client_is_exit_1(mrg_binary, fixture_env, loopback_sshd):
+def test_mrg_remote_unreachable_client_is_exit_255(mrg_binary, fixture_env, loopback_sshd):
     """A closed port is a *transport* failure (ansible's rc-255 rule):
-    exit 1 with an `unreachable` message, never a traceback."""
+    exit 255 with an `unreachable` message, never a traceback."""
     closed = _remote_base(loopback_sshd, port="1")
     result = subprocess.run(
         [str(mrg_binary), *closed],
         capture_output=True, text=True, check=False,
         env=_remote_env(fixture_env, loopback_sshd),
     )
-    assert result.returncode == 1
+    assert result.returncode == 255
     assert "unreachable" in result.stderr
 
 
