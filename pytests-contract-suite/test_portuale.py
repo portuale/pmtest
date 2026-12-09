@@ -11099,6 +11099,14 @@ def _netsandbox_probe(portage_tmpdir: Path) -> dict[str, str]:
     return out
 
 
+# Devices the kernel adds to every new network namespace when the tunnel
+# modules are loaded; they are down and reach nothing.
+_KERNEL_FALLBACK_IFACES = {
+    "tunl0", "gre0", "gretap0", "erspan0", "ip_vti0", "ip6_vti0", "sit0",
+    "ip6tnl0", "ip6gre0",
+}
+
+
 def test_ebuild_network_sandbox_gives_src_phases_a_fresh_network_namespace(
     ebuild_binary, tmp_path
 ):
@@ -11109,8 +11117,8 @@ def test_ebuild_network_sandbox_gives_src_phases_a_fresh_network_namespace(
     records `readlink /proc/self/ns/net`, its visible interfaces (from
     the per-netns `/proc/net/dev`), and an outbound-connect result. Run
     twice -- with and without the feature -- and compare: the feature
-    must put the phase in a *different* netns whose only interface is
-    `lo` and where a non-loopback connect is unreachable."""
+    must put the phase in a *different* netns whose only interfaces are
+    `lo` and the kernel's fallback tunnel devices and where a non-loopback connect is unreachable."""
     if not _unshare_net_usable():
         pytest.skip("unprivileged network-namespace unshare unavailable here")
 
@@ -11154,8 +11162,10 @@ def test_ebuild_network_sandbox_gives_src_phases_a_fresh_network_namespace(
 
     # The sandboxed src_compile ran in its own network namespace...
     assert sb_probe["netns"] != plain_probe["netns"], (plain_probe, sb_probe)
-    # ...with only loopback...
-    assert sb_probe["ifaces"] == "lo", sb_probe
+    # ...with only loopback, plus the fallback tunnel devices the kernel
+    # creates by itself in every new namespace (down, unconnected)...
+    assert "lo" in sb_probe["ifaces"].split(), sb_probe
+    assert set(sb_probe["ifaces"].split()) <= {"lo"} | _KERNEL_FALLBACK_IFACES, sb_probe
     # ...and no route off it.
     assert "Network is unreachable" in sb_probe["connect"], sb_probe
 
