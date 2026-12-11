@@ -69,6 +69,11 @@ os.environ.setdefault("TMPDIR", _TMP_BASE)
 # removes it explicitly for the default-mode run.
 os.environ.setdefault("PORTUALE_DETERMINISTIC", "1")
 _BASETEMP = Path(_TMP_BASE) / "pytest-basetemp"
+# Backlog #1034: portuale puts build logs in `<ROOT>/var/log/portuale` unless
+# a log directory is set, and the Portage pins were recorded without one.
+# An empty `PORTAGE_LOGDIR` switches log placement off in both managers.
+# Set before `import corpus` so it stays out of every case identity.
+os.environ["PORTAGE_LOGDIR"] = ""
 
 # Backlog #564: the contract suite hides the host's installed system
 # repos.conf (`/usr/share/portage/config/repos.conf`, which Portage
@@ -537,7 +542,7 @@ _ENV_CONFIG_VARS = (
     "USE", "ACCEPT_KEYWORDS", "USE_EXPAND", "USE_EXPAND_UNPREFIXED",
     "USE_EXPAND_IMPLICIT", "USE_EXPAND_HIDDEN", "IUSE_IMPLICIT",
     "ACCEPT_LICENSE", "ACCEPT_PROPERTIES", "ACCEPT_RESTRICT",
-    "PKGDIR", "PORTAGE_LOGDIR", "PORTAGE_BINHOST", "PORTAGE_NICENESS",
+    "PKGDIR", "PORTAGE_LOGDIR", "PORTUALE_LOGDIR", "PORT_LOGDIR", "PORTAGE_BINHOST", "PORTAGE_NICENESS",
     "PORTAGE_IONICE_COMMAND", "PORTAGE_SCHEDULING_POLICY",
     "PORTAGE_SCHEDULING_PRIORITY", "PORTAGE_ELOG_SYSTEM", "PORTAGE_ELOG_CLASSES",
     "PORTAGE_ELOG_MAILURI", "FEATURES", "CHOST", "CBUILD", "CTARGET",
@@ -685,6 +690,11 @@ def _isolate_config_env():
     """Strip any inherited make.conf-style config vars for the session."""
     for name in _ENV_CONFIG_VARS:
         os.environ.pop(name, None)
+    # No log directory: the Portage pins were recorded without one, and
+    # portuale's default (`<ROOT>/var/log/portuale`) would otherwise put
+    # logs under a fixture ROOT. A test that exercises it sets the
+    # variable itself.
+    os.environ["PORTAGE_LOGDIR"] = ""
     yield
 
 

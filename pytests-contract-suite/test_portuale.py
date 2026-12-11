@@ -12091,6 +12091,7 @@ def test_s6_port_logdir_writes_plog_and_symlink(
     env["FEATURES"] = _S5_FEATURES_BASE + " test"
     plogs = tmp_path / "plogs"
     plogs.mkdir()
+    env.pop("PORTAGE_LOGDIR", None)  # the session sets it empty; it would win over the alias
     env["PORT_LOGDIR"] = str(plogs)
     ebuild_path = str(
         Path(fixtures_root)
@@ -12116,6 +12117,49 @@ def test_s6_port_logdir_writes_plog_and_symlink(
         "For convenience, a symlink to the build log is located at "
         f"'{t_log}'." in result.stdout
     )
+
+
+def test_the_build_log_goes_to_portuale_logdir_over_portage_logdir(
+    ebuild_binary, tmp_path, fixtures_root
+):
+    """Backlog #1034: `PORTUALE_LOGDIR` wins over `PORTAGE_LOGDIR`, and with
+    neither set the log goes to `<ROOT>/var/log/portuale`."""
+    ebuild_path = str(
+        Path(fixtures_root)
+        / "repo-348/app-misc/t348-b-envnoeapply/t348-b-envnoeapply-7.ebuild"
+    )
+
+    def run(name, **logdirs):
+        env, _ = _s5_configroot(
+            tmp_path / name,
+            fixtures_root,
+            make_conf_extra=f'FEATURES="{_S5_FEATURES_BASE} test"\n',
+        )
+        env["FEATURES"] = _S5_FEATURES_BASE + " test"
+        env.pop("PORTAGE_LOGDIR", None)
+        for key, path in logdirs.items():
+            path.mkdir(parents=True)
+            env[key] = str(path)
+        root = tmp_path / name / "root"
+        root.mkdir(parents=True)
+        env["ROOT"] = str(root)
+        result = subprocess.run(
+            [str(ebuild_binary), ebuild_path, "prepare"],
+            capture_output=True, text=True, check=False, env=env,
+        )
+        assert result.returncode == 1, (result.stdout, result.stderr)
+        return root
+
+    pattern = "app-misc:t348-b-envnoeapply-7:*.log"
+    run(
+        "both",
+        PORTAGE_LOGDIR=tmp_path / "from-portage",
+        PORTUALE_LOGDIR=tmp_path / "from-portuale",
+    )
+    assert len(list((tmp_path / "from-portuale").glob(pattern))) == 1
+    assert not list((tmp_path / "from-portage").glob(pattern))
+    root = run("none")
+    assert len(list((root / "var/log/portuale").glob(pattern))) == 1
 
 
 def test_s6_emerge_foreground_streams_markers_and_build_log(
