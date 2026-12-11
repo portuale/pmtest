@@ -1,0 +1,7 @@
+DEFINED_PHASES=compile install
+DEPEND==dev-libs/stalepin-1.0
+DESCRIPTION=fixture package: fails to build until its pinned dependency is rebuilt (stalefail)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=a69eb157ea56a5073403d18eac3dee20

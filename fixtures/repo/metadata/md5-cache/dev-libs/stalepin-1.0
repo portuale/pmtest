@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: a pinned dependency whose installed copy is stale (stalepin)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=78660b548f5996c00d355ceb48fd1790
