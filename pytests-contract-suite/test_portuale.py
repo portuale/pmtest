@@ -9345,6 +9345,41 @@ def test_emerge_elog_echo_prints_a_message_summary(emerge_binary, tmp_path):
     assert "Messages for package" not in r.stdout
 
 
+@pytest.mark.parametrize("features", ["", "compress-build-logs"])
+def test_parallel_failed_build_keeps_its_output_in_the_log(emerge_binary, tmp_path, features):
+    """A failed `--jobs` build leaves its phase output in the build log
+    under `<logdir>`: `clean` wipes the `${T}/build.log` link, so the log
+    path is made after it, not before. Before the fix the output went to a
+    plain `${T}/build.log` that the failure report then deleted, leaving an
+    empty log (and a 20-byte gzip with `compress-build-logs`)."""
+    import gzip
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(root / "pt")
+    env["FEATURES"] = features
+    env["PORTAGE_LOGDIR"] = str(root / "var/log/portuale")
+    r = subprocess.run(
+        [str(emerge_binary), "--jobs=2", "--keep-going", "=dev-libs/p987fail-1.1", "dev-libs/schedbad"],
+        capture_output=True, text=True, check=False, env=env,
+    )
+    assert r.returncode != 0
+    logs = list((root / "var/log/portuale").glob("dev-libs:p987fail-1.1:*"))
+    assert len(logs) == 1, logs
+    log = logs[0]
+    text = (
+        gzip.decompress(log.read_bytes()).decode()
+        if log.suffix == ".gz"
+        else log.read_text()
+    )
+    assert "p987fail build failure (fixture)" in text
+
+
 def test_emerge_elog_save_and_save_summary_write_log_files(emerge_binary, tmp_path):
     """Portage `mod_save` / `mod_save_summary` (the latter ON by default via
     `make.globals` `PORTAGE_ELOG_SYSTEM`): after the merge, each package's
