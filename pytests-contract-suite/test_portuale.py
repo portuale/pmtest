@@ -1186,6 +1186,34 @@ def test_mrg_remote_keep_going_merges_rest_and_skips_dependents(
     assert not (root / "usr/share/rmkga").exists()
 
 
+def test_mrg_remote_keep_going_skips_a_dependent_pulled_in_as_a_dependency(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Only the dependent is asked for: the failed unit is pulled in by its
+    `RDEPEND`, so the skip edge comes from the resolved plan, not from the
+    command line."""
+    binhost = _write_tmp_keep_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    root = tmp_path / "root"
+    (root / "var" / "db" / "pkg").mkdir(parents=True)
+    env = _remote_resolve_env(fixture_env, root, clientetc)
+    result = subprocess.run(
+        _remote_keep_args(
+            mrg_binary, root, tmp_path / "work", clientetc,
+            "--keep-going", "dev-libs/rmkgb",
+        ),
+        capture_output=True, text=True, check=False,
+        env=env,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "!!! Remote dev-libs/rmkga-1.0: failed:" in result.stdout
+    assert (
+        ">>> Remote dev-libs/rmkgb-1.0: skipped (dev-libs/rmkga-1.0 failed)"
+        in result.stdout
+    ), result.stdout
+    assert not (root / "usr/share/rmkgb").exists()
+
+
 def test_mrg_remote_without_keep_going_aborts_on_first_failure(
     mrg_binary, fixture_env, tmp_path
 ):
