@@ -1069,24 +1069,6 @@ def test_mrg_remote_with_buildpkgonly_is_usage_error(mrg_binary, fixture_env):
     assert "--buildpkgonly" in result.stderr
 
 
-def test_mrg_remote_pretend_stays_local(mrg_binary, fixture_env):
-    """`--pretend` with a bogus `--remote-hostname` still resolves
-    locally: remote options drop out, no connection is attempted.
-    (`binpkgrmpkg`, not `newpkg`: an earlier suite test really installs
-    `newpkg` into the fixture vdb, which would flip the pinned `N` to
-    `R` -- this test pins locality, not the fixture's install state.)"""
-    result = subprocess.run(
-        [str(mrg_binary),
-         "--pretend",
-         "--remote-hostname", "bogus.invalid",
-         "dev-libs/binpkgrmpkg"],
-        capture_output=True, text=True, check=False,
-        env=fixture_env,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "[ebuild  N     ] dev-libs/binpkgrmpkg-2.0" in result.stdout
-
-
 def _write_tmp_keep_binhost(tmp_path):
     """A `file://` binhost serving the keep-going chain
     (`dev-libs/rmkga/b/c-1.0`, built by portuale itself into
@@ -14708,3 +14690,181 @@ def test_binhost_index_cache_is_replaced_atomically(emerge_binary, tmp_path):
     assert "TIMESTAMP: 5" in cached[0].read_text()
     assert cached[0].stat().st_ino != inode
     assert [p.name for p in cached[0].parent.iterdir()] == ["Packages"]
+
+
+# ---------------------------------------------------------------------------
+# `mrg --pretend --remote-*` previews the plan the client would receive
+# (portuale backlog #1021; owner contract 2026-12-08, evidence in
+# LLM/evidence/02.1021/findings.md). Each pin runs the real remote run and
+# the pretend run on the same scenario and compares the pretend outcome with
+# the real run's, so the expected text comes from the real run, not from the
+# preview's own output.
+# ---------------------------------------------------------------------------
+
+
+def _remote_pretend_run(mrg_binary, fixture_env, tmp_path, tag, *, pretend,
+                        clientetc, extra=(), getbinpkgonly=True,
+                        remote_root=None, atom="dev-libs/binpkgrmpkg",
+                        seed_ledger=None):
+    """One local-transport remote run in a fresh client ROOT and client bin
+    dir under `tmp_path/tag` (so real and pretend runs never leak
+    installed packages or an installed client binary into each other).
+    Returns (result, root, bindir)."""
+    base = tmp_path / tag
+    root = base / "root"
+    (root / "var" / "db" / "pkg").mkdir(parents=True)
+    if seed_ledger is not None:
+        (root / "var" / "db" / "remote-repos").write_text(seed_ledger)
+    bindir = base / "bin"
+    bindir.mkdir()
+    env = _remote_resolve_env(fixture_env, root, clientetc)
+    argv = [str(mrg_binary)]
+    if pretend:
+        argv.append("--pretend")
+    if getbinpkgonly:
+        argv.append("--getbinpkgonly")
+    argv += [
+        "--remote-hostname", "localtest",
+        "--remote-transport", "local",
+        "--remote-root", str(remote_root or root),
+        "--remote-workdir", str(base / "work"),
+        "--remote-etc-portage", f"server:{clientetc}",
+        "--remote-portuale-dir", str(bindir),
+        *extra,
+        atom,
+    ]
+    result = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
+    return result, root, bindir
+
+
+def _ledger_files(clientetc):
+    ledger_dir = clientetc / "pkgdir/remote-ledger"
+    if not ledger_dir.exists():
+        return []
+    return sorted(str(p.relative_to(ledger_dir)) for p in ledger_dir.rglob("*"))
+
+
+def test_mrg_pretend_remote_clean_plan_frames_the_rows(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Owner contract 2026-12-08, point 3 (findings.md case A/B pair):
+    `--pretend --remote-*` prints `Remote: <host>` before the usual pretend
+    rows and `would ship 1 unit(s)` after them, exit 0 like the real run;
+    `Remote summary` stays real-run only."""
+    binhost = _write_tmp_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    real, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "real", pretend=False, clientetc=clientetc)
+    assert real.returncode == 0, real.stderr
+    assert "Remote summary" in real.stdout
+    pre, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "pre", pretend=True, clientetc=clientetc)
+    assert pre.returncode == real.returncode, pre.stderr
+    lines = pre.stdout.splitlines()
+    remote = next(i for i, l in enumerate(lines) if l.strip() == "Remote: localtest")
+    row = next(i for i, l in enumerate(lines) if "dev-libs/binpkgrmpkg-1.0" in l)
+    ship = next(i for i, l in enumerate(lines) if "would ship 1 unit(s)" in l)
+    assert remote < row < ship, pre.stdout
+    assert "Remote summary" not in pre.stdout
+
+
+def test_mrg_pretend_remote_without_getbinpkgonly_exits_like_the_real_run(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Owner contract 2026-12-08, point 2 (findings.md case E/F pair): the
+    real run refuses a remote run without `--getbinpkgonly` (exit 2), and
+    the preview used to print a row for it with exit 0. It must now fail
+    with the real run's code and message."""
+    binhost = _write_tmp_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    real, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "real", pretend=False,
+        clientetc=clientetc, getbinpkgonly=False)
+    assert real.returncode == 2, real.stderr
+    pre, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "pre", pretend=True,
+        clientetc=clientetc, getbinpkgonly=False)
+    assert pre.returncode == real.returncode, pre.stdout + pre.stderr
+    assert "--getbinpkgonly" in pre.stderr
+    assert pre.stderr.strip() == real.stderr.strip()
+    assert "would ship" not in pre.stdout
+
+
+def test_mrg_pretend_remote_ledger_mismatch_exits_like_the_real_run(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Owner contract 2026-12-08, point 1 (ledger match is one of the
+    read-only gates that run under `--pretend`; findings.md lists it as
+    not capturable before the change): with
+    `--remote-require-ledger-match` and a client ledger the server never
+    shipped, the preview fails with the real run's exit code and the same
+    client/server lines on stderr, and prints no `would ship`."""
+    binhost = _write_tmp_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    ledger = "1700000000 otherrepo deadbeef dev-libs/ghost-9.9\n"
+    common = dict(clientetc=clientetc, extra=["--remote-require-ledger-match"],
+                  seed_ledger=ledger)
+    real, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "real", pretend=False, **common)
+    assert real.returncode == 1, real.stderr
+    pre, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "pre", pretend=True, **common)
+    assert pre.returncode == real.returncode, pre.stdout + pre.stderr
+    assert "--remote-require-ledger-match" in pre.stderr
+    assert "client: 1700000000 otherrepo deadbeef dev-libs/ghost-9.9" in pre.stderr
+    assert "server: (no ledger)" in pre.stderr
+    assert "would ship" not in pre.stdout
+
+
+def test_mrg_pretend_remote_preflight_failure_fails_the_preview(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Owner contract 2026-12-08, point 2: a failed client preflight fails
+    the preview with the real run's exit code (no degrade to the local
+    plan). The client ROOT `/proc` is never writable, so the local
+    transport fails the `not writable` gate (same trigger as the
+    loopback-sshd pin `test_mrg_remote_unwritable_root_fails_preflight`)."""
+    binhost = _write_tmp_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    common = dict(clientetc=clientetc, remote_root=Path("/proc"))
+    real, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "real", pretend=False, **common)
+    assert real.returncode == 1, real.stdout + real.stderr
+    assert "not writable" in real.stderr
+    pre, _, _ = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "pre", pretend=True, **common)
+    assert pre.returncode == real.returncode, pre.stdout + pre.stderr
+    assert "not writable" in pre.stderr
+    assert "would ship" not in pre.stdout
+    assert "[ebuild" not in pre.stdout, "no degrade to the local plan"
+
+
+def test_mrg_pretend_remote_leaves_client_and_server_ledger_untouched(
+    mrg_binary, fixture_env, tmp_path
+):
+    """Owner contract 2026-12-08, point 1 (`ensure_client_binary`, the
+    ledger write and unit shipping do not run; findings.md case A shows the
+    real run's `install-bin` and VDB entry): after a clean preview the
+    client bin dir is empty, the client ROOT has no installed vdb entry
+    and no client ledger, and the server ledger dir has no new file. The
+    server-side binhost index cache under `root/var/cache/edb/binhost` is
+    the `--getbinpkg` refresh and is allowed."""
+    binhost = _write_tmp_binhost(tmp_path)
+    clientetc = _write_tmp_clientetc(tmp_path, binhost)
+    ledger_before = _ledger_files(clientetc)
+    pre, root, bindir = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "pre", pretend=True, clientetc=clientetc)
+    assert pre.returncode == 0, pre.stdout + pre.stderr
+    assert "would ship 1 unit(s)" in pre.stdout
+    assert list(bindir.iterdir()) == []
+    assert list((root / "var/db/pkg").iterdir()) == []
+    assert not (root / "var/db/remote-repos").exists()
+    assert not (root / "usr").exists()
+    assert _ledger_files(clientetc) == ledger_before
+    # Control: the real run on the same scenario does all of these.
+    real, rroot, rbin = _remote_pretend_run(
+        mrg_binary, fixture_env, tmp_path, "real", pretend=False, clientetc=clientetc)
+    assert real.returncode == 0, real.stderr
+    assert list(rbin.iterdir()) != []
+    assert (rroot / "var/db/pkg/dev-libs/binpkgrmpkg-1.0").is_dir()
+    assert _ledger_files(clientetc) != ledger_before
