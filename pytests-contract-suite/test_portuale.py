@@ -14656,3 +14656,27 @@ def test_vdb_records_pkguse_from_user_package_use(emerge_binary, ebuild_binary, 
     assert standalone.returncode == 0, standalone.stderr
     build_info = standalone_tmp / "portage/app-misc/pkgusepkg-1/build-info/PKGUSE"
     assert build_info.read_text().strip() == "aflag -beta python_targets_python3_13 gamma"
+
+
+def test_binhost_index_cache_is_replaced_atomically(emerge_binary, tmp_path):
+    """The cached `Packages` of a remote index is written to a temporary
+    file and renamed over the old one, so a concurrent run never reads a
+    torn file: a refresh gives the cache a new inode and leaves no
+    temporary file beside it."""
+    env = _signed_binhost_env(tmp_path, tmp_path / "home")
+    binhost = tmp_path / "binhost"
+    root = Path(env["ROOT"])
+    args = [str(emerge_binary), "--getbinpkg", "--pretend", "dev-libs/gpgsignedpkg"]
+    first = subprocess.run(args, capture_output=True, text=True, check=False, env=env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    cache_dir = root / "var/cache/edb/binhost"
+    cached = sorted(cache_dir.rglob("Packages"))
+    assert len(cached) == 1, cached
+    inode = cached[0].stat().st_ino
+    index = binhost / "Packages"
+    index.write_text(index.read_text().replace("TIMESTAMP: 0", "TIMESTAMP: 5", 1))
+    second = subprocess.run(args, capture_output=True, text=True, check=False, env=env)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "TIMESTAMP: 5" in cached[0].read_text()
+    assert cached[0].stat().st_ino != inode
+    assert [p.name for p in cached[0].parent.iterdir()] == ["Packages"]
