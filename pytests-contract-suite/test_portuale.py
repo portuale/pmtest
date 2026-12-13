@@ -9380,6 +9380,44 @@ def test_parallel_failed_build_keeps_its_output_in_the_log(emerge_binary, tmp_pa
     assert "p987fail build failure (fixture)" in text
 
 
+def _build_dir_leftovers(emerge_binary, tmp_path, features, args):
+    """Runs `emerge args` on a fresh root and returns the package build
+    directories left under `PORTAGE_TMPDIR/portage`, plus the return code."""
+    import shutil
+
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(root / "pt")
+    env["FEATURES"] = features
+    r = subprocess.run(
+        [str(emerge_binary), *args], capture_output=True, text=True, check=False, env=env
+    )
+    base = root / "pt" / "portage"
+    left = sorted(
+        str(d.relative_to(base)) for d in base.glob("*/*") if d.is_dir()
+    ) if base.is_dir() else []
+    return r.returncode, left
+
+
+@pytest.mark.parametrize("jobs", [[], ["--jobs=2"]])
+@pytest.mark.parametrize("fail_clean", [False, True])
+def test_failed_build_directory_follows_fail_clean(emerge_binary, tmp_path, jobs, fail_clean):
+    """A failed build keeps its build directory for inspection, unless
+    `FEATURES=fail-clean` asks for it to be removed."""
+    rc, left = _build_dir_leftovers(
+        emerge_binary,
+        tmp_path,
+        "fail-clean" if fail_clean else "",
+        [*jobs, "=dev-libs/p987fail-1.1"],
+    )
+    assert rc != 0
+    assert left == ([] if fail_clean else ["dev-libs/p987fail-1.1"])
+
+
 def test_emerge_elog_save_and_save_summary_write_log_files(emerge_binary, tmp_path):
     """Portage `mod_save` / `mod_save_summary` (the latter ON by default via
     `make.globals` `PORTAGE_ELOG_SYSTEM`): after the merge, each package's
