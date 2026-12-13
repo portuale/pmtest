@@ -17,6 +17,15 @@ VM_IMAGE=${PORTTEST_VM_IMAGE:-$VM_WORK/golden.qcow2}
 
 VM_VIRSH="virsh --connect qemu:///system"
 
+# libvirt (default) or qemu: direct `qemu-system-x86_64 -enable-kvm` for
+# hosts where libvirt's QEMU cannot open /dev/kvm. See vm-qemu.sh.
+VM_BACKEND=${VM_BACKEND:-libvirt}
+case $VM_BACKEND in
+  libvirt|qemu) ;;
+  *) echo "!!! VM_BACKEND must be libvirt|qemu (got $VM_BACKEND)" >&2; exit 2 ;;
+esac
+. "$VM_HERE/vm-qemu.sh"
+
 ssh_opts() {
   # Throwaway guests share IPs and host keys across runs; SSH is only a
   # transport here, never an identity check. One flag set everywhere so
@@ -27,10 +36,18 @@ ssh_opts() {
   printf '%s\n' -o BatchMode=yes -o ConnectTimeout=10 \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -i "${VM_SSH_PUBKEY%.pub}"
+  # qemu backend: the guest sits behind a loopback port forward. -o Port=
+  # works for ssh and scp alike (scp's own flag is -P).
+  if [ "$VM_BACKEND" = qemu ]; then
+    local port=${VM_SSH_PORT:-}
+    [ -n "$port" ] || port=$(cat "$VM_WORK/qemu-current.port" 2>/dev/null || true)
+    [ -z "$port" ] || printf '%s\n' -o "Port=$port"
+  fi
 }
 
 vm_ip() {  # <domain> -> prints the DHCP lease IP (empty when none yet)
   local dom=$1 mac out
+  [ "$VM_BACKEND" = qemu ] && { vm_qemu_ip "$dom"; return 0; }
   # No 2>/dev/null here: a failing virsh must be loud, or every caller
   # degrades into mysterious timeouts (seen once with polkit).
   out=$($VM_VIRSH domiflist "$dom" 2>&1) \
@@ -68,6 +85,8 @@ vm_ssh() {  # <ip> <cmd...> -- run a command in the guest, code passthrough
 
 vm_define() {  # <name> <disk.qcow2> [seed.iso] -- (re)define a UEFI domain
   local name=$1 disk=$2 seed=${3:-}
+  [ "$VM_BACKEND" = qemu ] && { vm_qemu_define "$@"; return; }
+  [ -z "${VM_EXTRA_DRIVES:-}" ] || { echo "!!! VM_EXTRA_DRIVES needs VM_BACKEND=qemu" >&2; return 2; }
   $VM_VIRSH undefine "$name" --nvram > /dev/null 2>&1 || true
   local seed_arg=()
   [ -n "$seed" ] && seed_arg=(--disk "$seed,device=cdrom")
@@ -86,6 +105,7 @@ vm_define() {  # <name> <disk.qcow2> [seed.iso] -- (re)define a UEFI domain
 
 vm_down() {  # <name> [disk-to-delete] -- destroy, undefine, drop overlay
   local name=$1 disk=${2:-}
+  [ "$VM_BACKEND" = qemu ] && { vm_qemu_down "$@"; return; }
   $VM_VIRSH destroy "$name" 2>/dev/null || true
   $VM_VIRSH undefine "$name" --nvram 2>/dev/null || true
   [ -n "$disk" ] && rm -f "$disk"
