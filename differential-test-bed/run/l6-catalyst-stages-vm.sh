@@ -320,6 +320,13 @@ for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
   chroot $c env LC_ALL=C.UTF-8 $pm -pv --nodeps app-alternatives/bzip2 || true
   chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv --nodeps app-alternatives/bzip2 || true
 done
+# the package list of the failed emerge, planned by each side (cycles, USE)
+args=$(sed -n 's#^catalyst: /usr/local/bin/emerge --quiet --jobs [0-9]* ##; s# failed: .*##p' /root/cell/stage@N@-run.log | tail -1)
+echo "== package list: $args"
+for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
+  echo "== list with $pm"
+  chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv $args 2>&1 | tail -60 || true
+done
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
