@@ -327,6 +327,15 @@ for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
   echo "== list with $pm"
   chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv $args 2>&1 | tail -60 || true
 done
+# the logs of builds that failed, kept by Portage in the build directories
+for f in $c/var/tmp/portage/*/*/temp/build.log; do
+  [ -f "$f" ] || continue
+  echo "== build log $f"
+  tail -80 "$f"
+done
+# a build that failed without a build.log: what is in its directory, and the same build alone
+ls -laR $c/var/tmp/portage/app-misc/pax-utils-1.3.10 2>&1 | head -40
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --oneshot --nodeps app-misc/pax-utils 2>&1 | tail -60 || true
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
