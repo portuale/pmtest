@@ -27,6 +27,7 @@
 #   CELL_SEED_BASE     default https://distfiles.gentoo.org/releases/amd64/autobuilds
 #   CELL_GPG_KEY       default /usr/share/openpgp-keys/gentoo-release.asc
 #   CELL_CATALYST_TARBALL  default /.gentoo/cache/distfiles/catalyst-4.2.0.tar.bz2
+#   CELL_PORTAGE_CONFDIR  releng's releases/portage/stages (default 3rdparty/gentoo/proj/releng/... of the portuale checkout)
 #   CELL_SCRATCH_GB    scratch disk size (default 80)
 #   CELL_STAGES        stages to run (default "1 2 3")
 #   CELL_STEP_TIMEOUT  seconds per guest step (default 28800)
@@ -138,6 +139,7 @@ export VM_BACKEND=${VM_BACKEND:-qemu}
 . "$HERE/../vm/vm-lib.sh"
 
 CELL_BIN_SRC=${CELL_BIN_SRC:-$REPO_ROOT/../portuale/target/release}
+CELL_PORTAGE_CONFDIR=${CELL_PORTAGE_CONFDIR:-$REPO_ROOT/../portuale/3rdparty/gentoo/proj/releng/releases/portage/stages}
 CELL_FROZEN=${CELL_FROZEN:-/var/tmp/bedbin-l6}
 CELL_CACHE=${CELL_CACHE:-$LOGS_DIR/_l6-cache}
 CELL_SEED_BASE=${CELL_SEED_BASE:-https://distfiles.gentoo.org/releases/amd64/autobuilds}
@@ -227,6 +229,7 @@ profile: default/linux/amd64/23.0
 snapshot_treeish: $treeish
 source_subpath: $prev
 version_stamp: cell
+portage_confdir: /root/confdir
 EOF
     prev=default/stage$n-amd64-cell
   done
@@ -293,6 +296,39 @@ guest_step() {  # <name> <script text>
   return "$rc"
 }
 
+# After a failed stage run: what the chroot's configuration says, and what the
+# seed's own Portage and the installed builder each plan for one package that
+# needs a USE default. Diagnostic only; its rc is not graded.
+diag_chroot() {  # <stage number> <treeish>
+  local n=$1 treeish=$2 text
+  # the template is single-quoted: only the three @words are filled in here
+  read -r -d '' text << 'EOF' || true
+set -ux
+c=@STORE@/tmp/default/stage@N@-amd64-cell
+cat $c/etc/portage/make.conf
+ls -lR $c/etc/portage | head -80
+readlink $c/etc/portage/make.profile
+modprobe squashfs loop || true
+mkdir -p $c/var/db/repos/gentoo
+mount -t squashfs -o loop,ro @STORE@/snapshots/gentoo-@TREEISH@.sqfs $c/var/db/repos/gentoo
+mount --rbind /dev $c/dev
+mount -t proc proc $c/proc
+cp @GUEST_BIN@/portuale $c/tmp/portuale
+for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
+  echo "== $pm"
+  chroot $c env LC_ALL=C.UTF-8 $pm --info | grep -E '^(USE|ACCEPT_KEYWORDS|FEATURES)=' || true
+  chroot $c env LC_ALL=C.UTF-8 $pm -pv --nodeps app-alternatives/bzip2 || true
+  chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv --nodeps app-alternatives/bzip2 || true
+done
+umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
+EOF
+  text=${text//@STORE@/$STORE}
+  text=${text//@N@/$n}
+  text=${text//@TREEISH@/$treeish}
+  text=${text//@GUEST_BIN@/$GUEST_BIN}
+  guest_step "stage$n-diag" "$text" || true
+}
+
 step_ok() {  # <name> <script text> -- records one PASS/FAIL item; returns the rc
   local rc=0
   guest_step "$1" "$2" || rc=$?
@@ -303,6 +339,7 @@ step_ok() {  # <name> <script text> -- records one PASS/FAIL item; returns the r
 host_checks() {
   [ -f "$CELL_BIN_SRC/portuale" ] && [ -f "$CELL_BIN_SRC/sestante" ] \
     || die "need portuale and sestante in CELL_BIN_SRC=$CELL_BIN_SRC (cargo build --release)"
+  [ -d "$CELL_PORTAGE_CONFDIR/profile" ] || die "no releng stage config at CELL_PORTAGE_CONFDIR=$CELL_PORTAGE_CONFDIR"
   [ -f "$(vm_golden)" ] || die "no golden image $(vm_golden) (VM_WORK=$VM_WORK)"
   [ -r "${VM_SSH_PUBKEY:-}" ] || die "no ssh public key $VM_SSH_PUBKEY"
   [ "$VM_BACKEND" != qemu ] || [ -w /dev/kvm ] || die "/dev/kvm is not usable by $(id -un)"
@@ -365,9 +402,16 @@ ls -l $STORE/snapshots
     treeish=$(vm_ssh "$GUEST_IP" "cat /root/cell/treeish")
     write_specs "$OUT/specs" "$treeish"
     vm_push "$GUEST_IP" "$OUT/specs/." /root/specs
+    # releng's stage config (profile/package.use.force/releng/alternatives picks
+    # the app-alternatives defaults that stage1's `-*` USE would otherwise drop)
+    vm_push "$GUEST_IP" "$CELL_PORTAGE_CONFDIR/." /root/confdir
     for n in $CELL_STAGES; do
       step_ok "stage$n-run" "set -ux
-$GUEST_BIN/sestante catalyst -f /root/specs/stage$n.spec --run --builder-dir $GUEST_BIN" || { ok=0; break; }
+$GUEST_BIN/sestante catalyst -f /root/specs/stage$n.spec --run --builder-dir $GUEST_BIN" || {
+        diag_chroot "$n" "$treeish"
+        ok=0
+        break
+      }
       step_ok "stage$n-finish" "set -ux
 $GUEST_BIN/sestante catalyst -f /root/specs/stage$n.spec --finish" || { ok=0; break; }
     done
