@@ -336,6 +336,9 @@ done
 # a build that failed without a build.log: what is in its directory, and the same build alone
 ls -laR $c/var/tmp/portage/app-misc/pax-utils-1.3.10 2>&1 | head -40
 chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --oneshot --nodeps app-misc/pax-utils 2>&1 | tail -60 || true
+# who pulls dev-build/meson-format-array: the plan of pax-utils alone, as a tree and as a graph
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -pvt --oneshot app-misc/pax-utils 2>&1 | tail -40 || true
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_DEBUG_MERGE_GRAPH=1 /tmp/portuale emerge -pv --oneshot app-misc/pax-utils 2>&1 | grep -E 'meson-format-array|pax-utils' | head -40 || true
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
