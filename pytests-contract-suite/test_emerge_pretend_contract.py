@@ -13370,6 +13370,9 @@ def _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild):
         **_DETERMINISTIC_ENV,
         "PORTAGE_CONFIGROOT": str(cfg),
         "ROOT": str(cfg),
+        # Portage's playground (the source of the expected orders) builds on one
+        # root; an unpinned running root would be the host's `/`.
+        "PORTAGE_RUNNING_ROOT": str(cfg),
     }
 
 

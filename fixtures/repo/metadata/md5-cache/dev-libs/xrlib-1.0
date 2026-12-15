@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=stage1 gcc-runtime-dep shape: a leaf library
+EAPI=8
+IUSE=
+KEYWORDS=amd64
+SLOT=0
+_md5_=2ed403ff7f29853f17cc4beb35be1f13

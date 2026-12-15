@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DESCRIPTION=stage1 virtual/libc shape
+EAPI=8
+IUSE=
+KEYWORDS=amd64
+RDEPEND=dev-libs/xrlibc
+SLOT=0
+_md5_=304515ed266e691375ae1cf50a30a060

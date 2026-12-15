@@ -1,0 +1,9 @@
+DEFINED_PHASES=-
+DEPEND=dev-libs/xrlibc dev-libs/xrlib
+DESCRIPTION=stage1 gcc shape: the same atoms in RDEPEND and DEPEND, the libc among them
+EAPI=8
+IUSE=
+KEYWORDS=amd64
+RDEPEND=dev-libs/xrlibc dev-libs/xrlib
+SLOT=0
+_md5_=597d80f7113935f9ad069ed836723778

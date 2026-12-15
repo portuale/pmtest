@@ -273,10 +273,10 @@ trap cleanup EXIT
 # One guest step: runs detached in the guest (a stage takes hours; an ssh
 # session would not survive), polled with short ssh calls. Log and rc are
 # pulled to $OUT/<name>.log. Returns the step's exit code.
-guest_step() {  # <name> <script text>
-  local name=$1 text=$2 waited=0 rc fails=0
+guest_step() {  # <name> <script text> [timeout seconds]
+  local name=$1 text=$2 waited=0 rc fails=0 tmo=${3:-$CELL_STEP_TIMEOUT}
   vm_ssh "$GUEST_IP" "mkdir -p /root/cell && cat > /root/cell/$name.sh && rm -f /root/cell/$name.rc" <<< "$text"
-  vm_ssh "$GUEST_IP" "setsid nohup bash -c 'timeout $CELL_STEP_TIMEOUT bash /root/cell/$name.sh > /root/cell/$name.log 2>&1; echo \$? > /root/cell/$name.rc' > /dev/null 2>&1 < /dev/null &"
+  vm_ssh "$GUEST_IP" "setsid nohup bash -c 'timeout $tmo bash /root/cell/$name.sh > /root/cell/$name.log 2>&1; echo \$? > /root/cell/$name.rc' > /dev/null 2>&1 < /dev/null &"
   echo ">>> step $name started"
   while :; do
     if rc=$(vm_ssh "$GUEST_IP" "cat /root/cell/$name.rc 2> /dev/null" 2> /dev/null) && [ -n "$rc" ]; then
@@ -324,11 +324,49 @@ for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
 done
 # the package list of the failed emerge, planned by each side (cycles, USE)
 args=$(sed -n 's#^catalyst: /usr/local/bin/emerge --quiet --jobs [0-9]* ##; s# failed: .*##p' /root/cell/stage@N@-run.log | tail -1)
+# a stage1 run cut short by the step timeout: the second `emerge: step:` line is the package list
+[ -n "$args" ] || args=$(sed -n 's#^emerge: step: ROOT=/tmp/stage1root --quiet --jobs [0-9]* ##p' /root/cell/stage@N@-run.log | tail -1)
+[ -n "$args" ] || args='--implicit-system-deps=n --oneshot app-admin/eselect app-alternatives/awk app-arch/bzip2 app-arch/gzip app-arch/xz-utils app-arch/tar app-shells/bash:0 dev-build/autoconf dev-build/automake dev-build/libtool dev-build/make net-misc/rsync net-misc/wget >=sys-apps/baselayout-2 sys-apps/coreutils sys-apps/diffutils sys-apps/file >=sys-apps/findutils-4.4 sys-apps/gawk sys-apps/grep sys-apps/less sys-apps/net-tools sys-apps/portage sys-apps/sed sys-apps/shadow sys-devel/binutils sys-devel/bison sys-devel/flex sys-devel/gcc sys-devel/gettext sys-devel/gnuconfig >=sys-devel/patch-2.7 virtual/editor virtual/libc virtual/os-headers virtual/pkgconfig'
+ls $c/var/db/pkg/dev-libs | head -40
 echo "== package list: $args"
 for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
   echo "== list with $pm"
-  chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv $args 2>&1 | tail -60 || true
+  chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_STAGE_BUILD=1 $pm -pv $args > /root/cell/plan.out 2>&1 || true
+  tail -60 /root/cell/plan.out
+  grep -E 'mpc|mpfr|gmp' /root/cell/plan.out || echo "no gmp/mpfr/mpc in the plan"
 done
+# gcc alone: does each side plan gmp/mpfr/mpc into ROOT, and where does portuale drop them
+mkdir -p /tmp/emptyroot
+for r in /tmp/stage1root /tmp/emptyroot; do
+  for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
+    echo "== gcc alone, ROOT=$r, $pm"
+    chroot $c env LC_ALL=C.UTF-8 ROOT=$r $pm -pv --oneshot --implicit-system-deps=n sys-devel/gcc 2>&1 | grep -E 'mpc|mpfr|gmp|gcc-' | cut -c1-110 || true
+  done
+done
+# the pair that loses them (found by the leave-one-out below): virtual/libc with gcc
+for pair in "virtual/libc sys-devel/gcc" "sys-devel/gcc virtual/libc"; do
+  for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
+    echo "== pair [$pair] with $pm"
+    chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root $pm -pv --oneshot --implicit-system-deps=n $pair 2>&1 | grep -E 'mpc|glibc|gcc-' | cut -c1-110 || true
+  done
+done
+echo "== pair --tree (portuale), gcc first"
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -pt --oneshot --implicit-system-deps=n sys-devel/gcc virtual/libc 2>&1 | cut -c1-140 | head -60 || true
+echo "== pair --debug (portuale), gcc first"
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -p --debug --oneshot --implicit-system-deps=n sys-devel/gcc virtual/libc 2>&1 | grep -E '^(Parent|Child|Depstring|Candidates|Exiting)|already|skip|satisf' | head -120 | cut -c1-200 || true
+LOO=@LOO@; [ -n "$LOO" ] || args=""
+# leave-one-out: which atom of the list makes portuale lose gmp/mpfr/mpc
+echo "== leave-one-out over the stage1 list (portuale)"
+for a in $args; do
+  case $a in --*) continue;; esac
+  rest=$(for b in $args; do [ "$b" = "$a" ] || printf '%s ' "$b"; done)
+  n=$(chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -p --oneshot $rest 2>/dev/null | grep -c 'dev-libs/mpc')
+  echo "without $a: mpc lines=$n"
+done
+echo "== gcc alone, portuale --debug"
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_BT_TRACE=1 /tmp/portuale emerge -p --debug --oneshot --implicit-system-deps=n sys-devel/gcc 2>&1 | grep -i -E 'mpc' | head -40 | cut -c1-200 || true
+echo "== installed at / : gcc gmp mpc"
+ls -d $c/var/db/pkg/sys-devel/gcc-* $c/var/db/pkg/dev-libs/mpc-* $c/var/db/pkg/dev-libs/gmp-*
 # the logs of builds that failed, kept by Portage in the build directories
 for f in $c/var/tmp/portage/*/*/temp/build.log; do
   [ -f "$f" ] || continue
@@ -347,10 +385,11 @@ chroot $c env LC_ALL=C.UTF-8 sh -c 'gcc-config -l; gcc -v 2>&1 | tail -5; echo "
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
+  text=${text//@LOO@/${CELL_LOO:-}}
   text=${text//@N@/$n}
   text=${text//@TREEISH@/$treeish}
   text=${text//@GUEST_BIN@/$GUEST_BIN}
-  guest_step "stage$n-diag" "$text" || true
+  guest_step "stage$n-diag" "$text" "${CELL_DIAG_TIMEOUT:-$CELL_STEP_TIMEOUT}" || true
 }
 
 step_ok() {  # <name> <script text> -- records one PASS/FAIL item; returns the rc

@@ -1,0 +1,8 @@
+BDEPEND=>=dev-lang/xrcc-1.0
+DEFINED_PHASES=-
+DESCRIPTION=stage1 glibc shape: builds with the compiler on the running root
+EAPI=8
+IUSE=
+KEYWORDS=amd64
+SLOT=0
+_md5_=f44c98b2db63f105e785b300af86289f
