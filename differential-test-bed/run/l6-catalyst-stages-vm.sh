@@ -313,6 +313,7 @@ modprobe squashfs loop || true
 mkdir -p $c/var/db/repos/gentoo
 mount -t squashfs -o loop,ro @STORE@/snapshots/gentoo-@TREEISH@.sqfs $c/var/db/repos/gentoo
 mount --rbind /dev $c/dev
+mount --make-rslave $c/dev
 mount -t proc proc $c/proc
 cp @GUEST_BIN@/portuale $c/tmp/portuale
 for pm in "/usr/bin/emerge" "/tmp/portuale emerge"; do
@@ -334,15 +335,15 @@ for f in $c/var/tmp/portage/*/*/temp/build.log; do
   echo "== build log $f"
   tail -80 "$f"
 done
-# a build that failed without a build.log: what is in its directory, and the same build alone
-ls -laR $c/var/tmp/portage/app-misc/pax-utils-1.3.10 2>&1 | head -40
-chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --oneshot --nodeps app-misc/pax-utils 2>&1 | tail -60 || true
-# who pulls dev-build/meson-format-array: the plan of pax-utils alone, as a tree and as a graph
-chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -pvt --oneshot app-misc/pax-utils 2>&1 | tail -40 || true
-chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_DEBUG_MERGE_GRAPH=1 /tmp/portuale emerge -pv --oneshot app-misc/pax-utils 2>&1 | grep -E 'meson-format-array|pax-utils' | head -40 || true
-# the build logs kept under ROOT: the symlink in the build directory may point at one that is gone
-for f in $c/tmp/stage1root/var/log/portuale/*gentoo-functions*.log; do echo "== $f"; tail -60 "$f"; done 2>&1 || true
-chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --oneshot --nodeps sys-apps/gentoo-functions 2>&1 | tail -40 || true
+# a build that failed in configure: the end of its config.log, and whether the compiler works at all
+for f in $c/var/tmp/portage/*/*/work/*/config.log; do
+  [ -f "$f" ] || continue
+  echo "== config.log $f"
+  tail -60 "$f"
+done
+echo "== compiler in the chroot"
+ls -l $c/etc/env.d/gcc $c/etc/env.d/binutils 2>&1 | head -20
+chroot $c env LC_ALL=C.UTF-8 sh -c 'gcc-config -l; gcc -v 2>&1 | tail -5; echo "int main(void){return 0;}" > /tmp/t.c; gcc /tmp/t.c -o /tmp/t; echo "gcc rc=$?"; ld -v' 2>&1 | tail -30 || true
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
