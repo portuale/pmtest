@@ -31,6 +31,7 @@
 #   CELL_PORTAGE_CONFDIR  releng's releases/portage/stages (default 3rdparty/gentoo/proj/releng/... of the portuale checkout)
 #   CELL_SCRATCH_GB    scratch disk size (default 80)
 #   CELL_STAGES        stages to run (default "1 2 3")
+#   CELL_PRESEED_BUILDS  a directory of earlier stageN-amd64-cell.tar.xz copied to the guest's builds/default (use with CELL_STAGES=3)
 #   CELL_STEP_TIMEOUT  seconds per guest step (default 28800)
 #
 # Output: $LOGS_DIR/l6-cat-<ts>/ (results.txt, step logs, builds/), link l6-cat-latest.
@@ -368,11 +369,28 @@ chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_BT_TRACE=1 /tmp/portu
 echo "== installed at / : gcc gmp mpc"
 ls -d $c/var/db/pkg/sys-devel/gcc-* $c/var/db/pkg/dev-libs/mpc-* $c/var/db/pkg/dev-libs/gmp-*
 # the logs of builds that failed, kept by Portage in the build directories
-for f in $c/var/tmp/portage/*/*/temp/build.log; do
+for f in $c/var/tmp/portage/*/*/temp/build.log*; do
   [ -f "$f" ] || continue
   echo "== build log $f"
-  tail -80 "$f"
+  case $f in *.gz) zcat "$f" | tail -80;; *) tail -80 "$f";; esac
 done
+# build.log is a symlink to an absolute path: read the real logs, newest first
+for f in $(ls -t $c/var/log/portuale/*.log 2>/dev/null | head -6); do
+  echo "== portuale log $f"; tail -60 "$f"
+done
+# the failing package of a stage-3 style run: its build directory and the plan order around it
+for d in $c/var/tmp/portage/*/*; do
+  [ -d "$d/temp" ] || continue
+  echo "== builddir $d"; ls -la "$d" "$d/temp" | head -30
+done
+if [ @N@ -ge 3 ]; then
+  echo "== stage plan, ROOT=/ , portuale"
+  chroot $c env LC_ALL=C.UTF-8 PORTUALE_STAGE_BUILD=1 /tmp/portuale emerge -pe --with-bdeps=y @system > /root/cell/plan3.out 2>&1 || true
+  grep -nE 'cmake|json-c|elfutils|binutils|libarchive|curl' /root/cell/plan3.out | cut -c1-120
+  # the graph the scheduler waits from: every edge into or out of cmake and json-c
+  chroot $c env LC_ALL=C.UTF-8 PORTUALE_STAGE_BUILD=1 PORTUALE_DEBUG_MERGE_GRAPH=1 /tmp/portuale emerge -pe --with-bdeps=y @system > /root/cell/plan3.graph 2>&1 || true
+  grep -nE 'json-c|dev-build/cmake' /root/cell/plan3.graph | cut -c1-200 | head -60
+fi
 # a build that failed in configure: the end of its config.log, and whether the compiler works at all
 for f in $c/var/tmp/portage/*/*/work/*/config.log; do
   [ -f "$f" ] || continue
@@ -467,6 +485,13 @@ $GUEST_BIN/sestante catalyst -s \$(cat /root/cell/treeish)
 ls -l $STORE/snapshots
 " || ok=0
   fi
+  # Builds of an earlier run (a directory of stageN-*.tar.xz) put where catalyst looks for
+  # the previous stage, so that CELL_STAGES=3 runs without stages 1 and 2.
+  if [ "$ok" = 1 ] && [ -n "${CELL_PRESEED_BUILDS:-}" ] && [ -d "$CELL_PRESEED_BUILDS" ]; then
+    vm_ssh "$GUEST_IP" "mkdir -p $STORE/builds/default" && \
+      scp $(ssh_opts) "$CELL_PRESEED_BUILDS"/stage*-amd64-cell.tar.xz* "${VM_SSH_USER}@${GUEST_IP}:$STORE/builds/default/" || ok=0
+  fi
+
   if [ "$ok" = 1 ]; then
     treeish=$(vm_ssh "$GUEST_IP" "cat /root/cell/treeish")
     write_specs "$OUT/specs" "$treeish"
