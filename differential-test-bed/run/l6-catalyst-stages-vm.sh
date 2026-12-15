@@ -339,6 +339,9 @@ chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --ones
 # who pulls dev-build/meson-format-array: the plan of pax-utils alone, as a tree and as a graph
 chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -pvt --oneshot app-misc/pax-utils 2>&1 | tail -40 || true
 chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root PORTUALE_DEBUG_MERGE_GRAPH=1 /tmp/portuale emerge -pv --oneshot app-misc/pax-utils 2>&1 | grep -E 'meson-format-array|pax-utils' | head -40 || true
+# the build logs kept under ROOT: the symlink in the build directory may point at one that is gone
+for f in $c/tmp/stage1root/var/log/portuale/*gentoo-functions*.log; do echo "== $f"; tail -60 "$f"; done 2>&1 || true
+chroot $c env LC_ALL=C.UTF-8 ROOT=/tmp/stage1root /tmp/portuale emerge -v --oneshot --nodeps sys-apps/gentoo-functions 2>&1 | tail -40 || true
 umount -R $c/dev $c/proc $c/var/db/repos/gentoo || true
 EOF
   text=${text//@STORE@/$STORE}
