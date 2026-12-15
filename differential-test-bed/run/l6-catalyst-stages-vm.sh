@@ -26,6 +26,7 @@
 #   CELL_CACHE         host cache: seed, key check, arch files (default $LOGS_DIR/_l6-cache)
 #   CELL_SEED_BASE     default https://distfiles.gentoo.org/releases/amd64/autobuilds
 #   CELL_GPG_KEY       default /usr/share/openpgp-keys/gentoo-release.asc
+#   CELL_EXTRA_DISTFILES   a directory whose files are copied to the guest's distfiles (none by default)
 #   CELL_CATALYST_TARBALL  default /.gentoo/cache/distfiles/catalyst-4.2.0.tar.bz2
 #   CELL_PORTAGE_CONFDIR  releng's releases/portage/stages (default 3rdparty/gentoo/proj/releng/... of the portuale checkout)
 #   CELL_SCRATCH_GB    scratch disk size (default 80)
@@ -407,6 +408,12 @@ command -v tar2sqfs sqfs2tar || emerge --oneshot --quiet sys-fs/squashfs-tools-n
 command -v tar2sqfs sqfs2tar
 df -h $STORE
 " || ok=0
+
+  # Distfiles the mirrors no longer carry (the pinned tree names them): the package
+  # manager still checks their digests, so a wrong file is refused, not used.
+  if [ "$ok" = 1 ] && [ -n "${CELL_EXTRA_DISTFILES:-}" ] && [ -d "$CELL_EXTRA_DISTFILES" ]; then
+    scp $(ssh_opts) "$CELL_EXTRA_DISTFILES"/* "${VM_SSH_USER}@${GUEST_IP}:/var/cache/distfiles/" || ok=0
+  fi
 
   if [ "$ok" = 1 ]; then
     echo ">>> pushing the seed ($(du -h "$SEED_FILE" | cut -f1))"
