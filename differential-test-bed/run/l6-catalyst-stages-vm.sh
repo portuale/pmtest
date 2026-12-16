@@ -32,6 +32,7 @@
 #   CELL_SCRATCH_GB    scratch disk size (default 80)
 #   CELL_STAGES        stages to run (default "1 2 3")
 #   CELL_PRESEED_BUILDS  a directory of earlier stageN-amd64-cell.tar.xz copied to the guest's builds/default (use with CELL_STAGES=3)
+#   CELL_SKIP_RUN      1: do not build; grade the stage tarballs that CELL_PRESEED_BUILDS holds
 #   CELL_STEP_TIMEOUT  seconds per guest step (default 28800)
 #
 # Output: $LOGS_DIR/l6-cat-<ts>/ (results.txt, step logs, builds/), link l6-cat-latest.
@@ -75,12 +76,19 @@ grade_tree() {  # <unpacked stage3 dir> -- one PASS:/FAIL: line per item; rc 1 o
   fi
   # Execution checks need root and a real chroot: the guest passes GRADE_EXEC=1.
   if [ "${GRADE_EXEC:-0}" = 1 ]; then
+    # Portage refuses to start without a sane /dev and /proc. The binds are
+    # slaves, so unmounting them cannot reach the guest's own /dev.
+    mkdir -p "$d/dev" "$d/proc"
+    mount --rbind /dev "$d/dev" && mount --make-rslave "$d/dev"
+    mount -t proc proc "$d/proc"
     if chroot "$d" /usr/bin/emerge --version > /dev/null 2>&1; then
       echo "PASS: stage3 /usr/bin/emerge starts"
     else
       echo "FAIL: stage3 /usr/bin/emerge does not start"
       bad=1
     fi
+    umount -l "$d/proc" 2> /dev/null
+    umount -R -l "$d/dev" 2> /dev/null
     if [ -x "${GRADE_BUILDER_DIR:-/nonexistent}/portuale" ]; then
       mkdir -p "$d/tmp/cell-bin"
       cp "$GRADE_BUILDER_DIR/portuale" "$d/tmp/cell-bin/portuale"
@@ -500,6 +508,7 @@ ls -l $STORE/snapshots
     # the app-alternatives defaults that stage1's `-*` USE would otherwise drop)
     vm_push "$GUEST_IP" "$CELL_PORTAGE_CONFDIR/." /root/confdir
     for n in $CELL_STAGES; do
+      [ "${CELL_SKIP_RUN:-0}" = 1 ] && continue
       step_ok "stage$n-run" "set -ux
 $GUEST_BIN/sestante catalyst -f /root/specs/stage$n.spec --run --builder-dir $GUEST_BIN" || {
         diag_chroot "$n" "$treeish"
