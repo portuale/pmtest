@@ -3119,7 +3119,9 @@ CASES = [
     ("#503: --merge-wait-scope=none is accepted (Portage 3.0.83-r1, rc 0)", ["--pretend", "--merge-wait-scope=none", "dev-libs/newpkg"], 0),
     ("#503: --merge-wait-scope=all is an invalid choice (Portage 3.0.83-r1, rc 2)", ["--pretend", "--merge-wait-scope=all", "dev-libs/newpkg"], 2),
     ("#503: a trailing bare --merge-wait-scope expects one argument (Portage 3.0.83-r1, rc 2)", ["--pretend", "dev-libs/newpkg", "--merge-wait-scope"], 2),
-    ("#503: --cycle-break stays unrecognised (Portage 3.0.83-r1 also rejects it, rc 2)", ["--pretend", "--cycle-break", "dev-libs/newpkg"], 2),
+    ("#503: --cycle-break (bare) is accepted (Portage 3.0.84, rc 0)", ["--pretend", "--cycle-break", "dev-libs/newpkg"], 0),
+    ("#503: --cycle-break=y is accepted (Portage 3.0.84, rc 0)", ["--pretend", "--cycle-break=y", "dev-libs/newpkg"], 0),
+    ("#503: --cycle-break=n is accepted (Portage 3.0.84, rc 0)", ["--pretend", "--cycle-break=n", "dev-libs/newpkg"], 0),
     ("#506: a cycle edge pulled in while a flag is off names it as USE=-flag (Portage 3.0.83-r1, rc 1)", ["--pretend", "--autounmask-use=n", "dev-libs/cddnega"], 1),
     ("#506: a cycle edge that is also unconditional names no USE flag (Portage 3.0.83-r1, rc 1)", ["--pretend", "dev-libs/cddunra"], 1),
     ("#506: a cycle edge only two flags together drop names both (Portage 3.0.83-r1, rc 1)", ["--pretend", "--autounmask-use=n", "dev-libs/cddseva"], 1),
@@ -18415,6 +18417,7 @@ Dependency and target selection:
       --ignore-world[=y|n]  ignore the @world set and its dependencies (complete-graph walks args only)
       --dynamic-deps[=y|n]  walk the ebuild (y, default) or the vdb snapshot (n) during --deep
       --backtrack N         maximum resolver backtracking passes (default 20; 0 disables)
+      --cycle-break[=y|n]  build a package twice (first with reduced USE) to break a circular dependency
       --package-moves[=y|n]  apply profiles/updates/ package moves (default y)
       --misspell-suggestions[=y|n]  suggest close names for a missing cat/pkg
       --implicit-system-deps[=y|n]  order as if @system packages were implicit deps (default y)
@@ -35542,8 +35545,10 @@ def test_use_dep_default_minus_makes_an_absent_flag_fail_the_match(emerge_binary
             "emerge: error: argument --merge-wait-scope: expected one argument\n",
         ),
         (
-            ["--pretend", "--cycle-break", "dev-libs/newpkg"],
-            "emerge: error: unrecognized arguments: --cycle-break\n",
+            ["--pretend", "--cycle-break=maybe", "dev-libs/newpkg"],
+            _PORTAGE_USAGE_78
+            + "emerge: error: argument --cycle-break: invalid choice: "
+            "'maybe' (choose from 'True', 'y', 'n')\n",
         ),
     ],
     ids=["respect-user-patches", "circular-xml", "circular-empty", "scope-all", "scope-bare", "cycle-break"],
@@ -35551,11 +35556,11 @@ def test_use_dep_default_minus_makes_an_absent_flag_fail_the_match(emerge_binary
 def test_new_3_0_83_options_report_argparse_errors(emerge_binary, fixture_env, args, stderr):
     """Backlog #503. Portage 3.0.83-r1 (host probe, `LLM/evidence/2026-10-23-503/`
     cells 04, 05, 11, 13, 18, 19, 21): the three options added in 3.0.83 are
-    `choices`-checked by argparse, and `--cycle-break` is not an option. The
-    `usage:` block Portage prints above each `invalid choice` line is the
-    fixed 3.0.83 capture (`_PORTAGE_USAGE_78`, backlog #520: hash order is
-    unreproducible, quirks Q11); `--cycle-break`'s `unrecognized arguments`
-    keeps the documented 347-USG cut (error line only)."""
+    `choices`-checked by argparse, and Portage 3.0.84 adds `--cycle-break`
+    with the same `true_y_or_n` choices. The `usage:` block Portage prints
+    above each `invalid choice` line is the fixed 3.0.83 capture
+    (`_PORTAGE_USAGE_78`, backlog #520: hash order is unreproducible, quirks
+    Q11)."""
     result = _run([str(emerge_binary)], args, fixture_env)
     assert result.returncode == 2
     assert result.stdout == ""
