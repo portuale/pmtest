@@ -3522,6 +3522,40 @@ BACKTRACK_TERMINATED_EARLY = (
 )
 
 
+def _backtrack_summary(attempts: int, packages) -> str:
+    """Portage 3.0.84 `_show_backtrack_restart_causes` output."""
+    def count(n: int) -> str:
+        return f"{n} attempt" if n == 1 else f"{n} attempts"
+
+    out = (
+        f"\n!!! Backtracking did not find a solution in {count(attempts)}. It was\n"
+        "!!! restarted most often because of the following packages, which may\n"
+        "!!! indicate the actual problem:\n\n"
+    )
+    for cp, where, total, causes in packages:
+        out += f"  {cp}{where} ({count(total)})\n"
+        for desc, n in causes:
+            out += f"    {desc} ({count(n)})\n"
+        out += "\n"
+    return out
+
+
+def _backtrack_lines(attempts: int, packages) -> list[str]:
+    return _backtrack_summary(attempts, packages).strip("\n").split("\n")
+
+
+def _ignored_runtime_warning(pairs) -> str:
+    """Portage 3.0.84 `_show_ignored_runtime_deps` warning block."""
+    out = (
+        "\n!!! The following packages will be merged before their runtime\n"
+        "!!! dependencies, in order to break a circular dependency. They\n"
+        "!!! may not work until the packages listed below them are merged:\n"
+    )
+    for pkg, child in pairs:
+        out += f"  {pkg}\n    requires {child}\n"
+    return out
+
+
 # `emerge --info`'s host-state header (`Portage <ver> (…)`, `System
 # uname:`, `KiB Mem/Swap:`, repo `Timestamp`/`Head commit`, the
 # `sh:`/`coreutils:`/`ld:` probes and the `info_pkgs` table) is host
@@ -4447,6 +4481,7 @@ def test_softened_build_time_cycle_reports_the_persisting_ring(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
+        + _ignored_runtime_warning([("dev-libs/sbrA-1.0", "dev-libs/sbrB-1.0")])
     )
 
 
@@ -4502,6 +4537,7 @@ def test_mixed_priority_cycle_prints_each_edge_portage_label(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
+        + _ignored_runtime_warning([("dev-libs/slopcyca-1.0", "dev-libs/slopcycb-1.0")])
     )
 
 
@@ -4672,7 +4708,7 @@ def test_circular_dep_four_ring_reports_redisplay_suggestion_and_lot_of_cycles(
     starts at `cyc4c`, cross-root Track X #242). Backlog #506: the gated
     cyc4a -> cyc4b edge reads `(buildtime, USE=x)` like Portage 3.0.83
     (bed `l0-fixture-oracle-506.txt`)."""
-    args = ["--pretend", "dev-libs/cyc4a"]
+    args = ["--pretend", "--autounmask-use=n", "dev-libs/cyc4a"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     assert rust.returncode == 1
     assert rust.stdout.splitlines() == [
@@ -4704,6 +4740,9 @@ def test_circular_dep_four_ring_reports_redisplay_suggestion_and_lot_of_cycles(
         "- dev-libs/cyc4a-1.0 (Change USE: -x)\n"
         "\n"
         "Note that this change can be reverted, once the package has been installed.\n"
+        "\n"
+        "Alternatively, emerge --cycle-break=y might build dev-libs/cyc4a-1.0 twice,\n"
+        'first with USE="-x" and then as requested.\n'
         "\n"
         "Note that the dependency graph contains a lot of cycles.\n"
         "Several changes might be required to resolve all cycles.\n"
@@ -5667,7 +5706,10 @@ def test_or_group_other_installed_some_bin_beats_plain_other(
         'emerge: there are no ebuilds to satisfy "dev-libs/opartlyb".',
         '(dependency required by "dev-libs/opartly-1.0::testrepo" [ebuild])',
         '(dependency required by "dev-libs/opartly" [argument])',
-    ]
+    ] + [""] + _backtrack_lines(
+        1,
+        [("dev-libs/opartlyb", "", 1, [("dev-libs/opartlyb required by dev-libs/opartly-1.0 is unsatisfied", 1)])],
+    )
     assert "omissingelsepartly" not in rust.stdout and "omissingelsepartly" not in rust.stderr, (
         "the never-chosen plain-other alternative must not be reported"
     )
@@ -5703,7 +5745,10 @@ def test_or_group_other_installed_any_slot_bin_beats_plain_other(
         'emerge: there are no ebuilds to satisfy "=dev-libs/ofuzzyinstalled-2.0".',
         '(dependency required by "dev-libs/ofuzzy-1.0::testrepo" [ebuild])',
         '(dependency required by "dev-libs/ofuzzy" [argument])',
-    ]
+    ] + [""] + _backtrack_lines(
+        1,
+        [("dev-libs/ofuzzyinstalled", "", 1, [(">=?=dev-libs/ofuzzyinstalled-2.0" if False else "=dev-libs/ofuzzyinstalled-2.0 required by dev-libs/ofuzzy-1.0 is unsatisfied", 1)])],
+    )
     assert "ofuzzymissing" not in rust.stdout and "ofuzzymissing" not in rust.stderr, (
         "the never-chosen plain-other alternative must not be reported"
     )
@@ -6284,7 +6329,10 @@ def test_sub_slot_restricted_dependency_atom_rejects_a_real_mismatch(
         'emerge: there are no ebuilds to satisfy "dev-libs/subslotpkg:0/3".',
         '(dependency required by "dev-libs/subslotmismatchconsumer-1.0::testrepo" [ebuild])',
         '(dependency required by "dev-libs/subslotmismatchconsumer" [argument])',
-    ]
+    ] + [""] + _backtrack_lines(
+        1,
+        [("dev-libs/subslotpkg", "", 1, [("dev-libs/subslotpkg:0/3 required by dev-libs/subslotmismatchconsumer-1.0 is unsatisfied", 1)])],
+    )
 
 
 def test_dependency_avoid_update_is_slot_aware(
@@ -11963,7 +12011,10 @@ def test_unresolvable_dependency_is_reported_not_silently_dropped(
         'emerge: there are no ebuilds to satisfy "dev-libs/doesnotexist-anywhere".',
         '(dependency required by "dev-libs/missingdep-1.0::testrepo" [ebuild])',
         '(dependency required by "dev-libs/missingdep" [argument])',
-    ]
+    ] + [""] + _backtrack_lines(
+        1,
+        [("dev-libs/doesnotexist-anywhere", "", 1, [("dev-libs/doesnotexist-anywhere required by dev-libs/missingdep-1.0 is unsatisfied", 1)])],
+    )
 
 
 def test_usepkg_makes_a_binary_only_package_eligible(emerge_binary, fixture_env):
@@ -12507,7 +12558,11 @@ def test_pkgdir_scan_reads_a_multi_instance_xpak_from_the_cat_pn_subdir(
     shutil.copy(fixtures_root / "pkgdir/dev-libs/packagepkg-1.0.tbz2", dest)
     assert not (pkgdir / "Packages").exists()
     write_repo_categories(repo)
-    env = {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    env = {
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PORTUALE_DETERMINISTIC": "1",
+    }
 
     args = ["--pretend", "--usepkgonly", "dev-libs/packagepkg"]
     rust = _run([str(emerge_binary)], args, env)
@@ -15631,7 +15686,10 @@ def test_ignore_world_contrast_against_a_world_bound_consumer(
     for atom, row in cases:
         plain = _run([str(emerge_binary)], ["--pretend", atom], env)
         assert plain.returncode == 1, atom
-        assert plain.stderr == "", atom
+        assert plain.stderr == _backtrack_summary(
+            3,
+            [("dev-libs/igw0x", "", 2, [("slot conflict for dev-libs/igw0x:0", 2)])],
+        ), atom
         merges = [
             ln for ln in plain.stdout.splitlines() if ln.startswith("[ebuild")
         ]
@@ -15799,7 +15857,10 @@ def test_complete_graph_ver_break_fails_with_world_consumer(
     for atom, row, consumer in cases:
         plain = _run([str(emerge_binary)], ["--pretend", atom], env)
         assert plain.returncode == 1, atom
-        assert plain.stderr == "", atom
+        assert plain.stderr == _backtrack_summary(
+            3,
+            [("dev-libs/cgp1x", "", 2, [("slot conflict for dev-libs/cgp1x:0", 2)])],
+        ), atom
         merges = [
             ln for ln in plain.stdout.splitlines() if ln.startswith("[ebuild")
         ]
@@ -16583,7 +16644,11 @@ def test_profile_parent_resolves_an_aliased_repo_name(
 
     write_repo_categories(other)
     write_repo_categories(main)
-    env = {"PORTAGE_CONFIGROOT": str(cfg), "ROOT": str(cfg)}
+    env = {
+        "PORTAGE_CONFIGROOT": str(cfg),
+        "ROOT": str(cfg),
+        "PORTUALE_DETERMINISTIC": "1",
+    }
     args = ["--pretend", "-v", "dev-libs/aliasusepkg"]
     rust = _run([str(emerge_binary)], args, env)
     assert rust.returncode == 0, (rust.stdout, rust.stderr)
@@ -17623,7 +17688,18 @@ def test_slot_conflict_use_reason_keys_unconditional_before_violated(
     args = ["--pretend", "dev-libs/slotusegroup"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     assert rust.returncode == 1
-    assert rust.stderr == ''
+    assert rust.stderr == _backtrack_summary(
+        4,
+        [
+            ("dev-libs/slotusetarget", "", 2, [
+                ("slot conflict for dev-libs/slotusetarget:0", 1),
+                (">=dev-libs/slotusetarget-2.0 required by dev-libs/slotuseplain-1.0 is unsatisfied", 1),
+            ]),
+            ("dev-libs/slotuseplain", "", 1, [
+                ("dev-libs/slotuseplain required by dev-libs/slotusegroup-1.0 is unsatisfied", 1),
+            ]),
+        ],
+    )
     out = rust.stdout
     assert strip_pretend_preamble(out).splitlines()[:6] == [
         f'[ebuild  N     ] dev-libs/slotusetarget-1.0 to {fixture_env["ROOT"]} USE="x y" ',
@@ -23252,11 +23328,16 @@ def test_virtual_cycle_detected_like_portage(atom, expected, emerge_binary, fixt
     assert result.returncode == 1
     assert _merge_lines(result.stdout) == []
     assert "Total:" not in result.stdout
-    assert result.stderr == (
+    expected_stderr = (
         "\n\n!!! virtual cycle detected:\n\n"
         + "".join(f"  {member}\n" for member in expected)
         + "\n"
     )
+    if atom == "app-misc/foo":
+        expected_stderr += _ignored_runtime_warning(
+            [("virtual/A-1", "virtual/B-1")]
+        )
+    assert result.stderr == expected_stderr
 
 
 def test_portage_option_not_implemented_message_names_the_option(emerge_binary, fixture_env):
@@ -23381,6 +23462,10 @@ def test_colored_missing_dependency_block(emerge_binary, fixture_env):
         '\nemerge: there are no ebuilds to satisfy \x1b[32;01m"dev-libs/doesnotexist-anywhere"\x1b[39;49;00m.\n'
         '(dependency required by "\x1b[32mdev-libs/missingdep-1.0::testrepo\x1b[39;49;00m" [ebuild])\n'
         '(dependency required by "\x1b[32mdev-libs/missingdep\x1b[39;49;00m" [argument])\n'
+        + _backtrack_summary(
+            1,
+            [("dev-libs/doesnotexist-anywhere", "", 1, [("dev-libs/doesnotexist-anywhere required by dev-libs/missingdep-1.0 is unsatisfied", 1)])],
+        )
     )
 
 
@@ -23416,6 +23501,10 @@ def test_colored_mid_resolve_masked_dependency_block(emerge_binary, fixture_env)
         '(dependency required by "\x1b[32mdev-libs/maskneedpkg\x1b[39;49;00m" [argument])\n'
         "For more information, see the MASKED PACKAGES section in the emerge\n"
         "man page or refer to the Gentoo Handbook.\n"
+        + _backtrack_summary(
+            1,
+            [("dev-libs/maskeddep", "", 1, [("dev-libs/maskeddep required by dev-libs/maskneedpkg-1.0 is unsatisfied", 1)])],
+        )
     )
 
 
@@ -30115,7 +30204,9 @@ def test_circular_dependencies_upstream_pg0_portage_text(
     as the existing PORTAGE_RUNNING_ROOT=/ pins)."""
     env = dict(fixture_env)
     env["PORTAGE_RUNNING_ROOT"] = "/"
-    rust = _run([str(emerge_binary)], ["--pretend", atom], env)
+    rust = _run(
+        [str(emerge_binary)], ["--pretend", "--autounmask-use=n", atom], env
+    )
     assert rust.returncode == 1
     assert _CYC0_PORTAGE_BLOCKS[atom] in rust.stderr
 
@@ -30156,7 +30247,22 @@ def test_circular_dependencies_upstream_pg0_portage_text_cyc0w3(
     atom = "=dev-libs/cyc0w-3"
     rust = _run([str(emerge_binary)], ["--pretend", atom], fixture_env)
     assert rust.returncode == 1
-    assert _CYC0_PORTAGE_BLOCKS[atom] in rust.stderr
+    assert rust.stderr == (
+        "\nThe following USE changes are necessary to proceed:\n"
+        ' (see "package.use" in the portage(5) man page for more details)\n'
+        "# required by dev-libs/cyc0w-3::testrepo\n"
+        "# required by =dev-libs/cyc0w-3 (argument)\n"
+        ">=dev-libs/cyc0z-3 bar -foo\n"
+        "\n"
+        "The USE change for dev-libs/cyc0z-3 only breaks a circular dependency.\n"
+        "Alternatively, emerge --cycle-break=y might build dev-libs/cyc0z-3 twice,\n"
+        'first with USE="-foo" and then as requested.\n'
+        "\n"
+        " * In order to avoid wasting time, backtracking has terminated early\n"
+        " * due to the above autounmask change(s). The --autounmask-backtrack=y\n"
+        " * option can be used to force further backtracking, but there is no\n"
+        " * guarantee that it will produce a solution.\n"
+    )
 
 
 def test_or_group_emptied_by_use_conditionals_fails_at_eapi7(
@@ -30189,7 +30295,10 @@ def test_or_group_emptied_by_use_conditionals_fails_at_eapi7(
         'emerge: there are no ebuilds to satisfy "__const__/empty-any-of".',
         '(dependency required by "dev-libs/condanyof-1.0::testrepo" [ebuild])',
         '(dependency required by "dev-libs/condanyof" [argument])',
-    ]
+    ] + [""] + _backtrack_lines(
+        1,
+        [("__const__/empty-any-of", "", 1, [("__const__/empty-any-of required by dev-libs/condanyof-1.0 is unsatisfied", 1)])],
+    )
 
 
 _G216_SELF_BLOCK = (
@@ -30416,11 +30525,23 @@ _AUB0_TEXT_9 = _AUB0_HDR + f'[ebuild  N     ] dev-libs/aub0d-0 to {_AUB0_ROOT} U
 _AUB0_TEXT_10 = _AUB0_HDR + f'[ebuild  N     ] dev-libs/aub0d-0 to {_AUB0_ROOT} USE="-foo" \n[ebuild  N     ] dev-libs/aub0a-0 to {_AUB0_ROOT}\n[ebuild  N     ] dev-libs/aub0b-0 to {_AUB0_ROOT}\n'
 _AUB0_CELLS = [
     ('y', 'c b a', 1, _AUB0_TEXT_0, _AUB0_TEXT_1),
-    ('y', 'c a b', 1, _AUB0_TEXT_2, _AUB0_TEXT_1),
+    ('y', 'c a b', 1, _AUB0_TEXT_2, _AUB0_TEXT_1 + _backtrack_summary(
+        2,
+        [("dev-libs/aub0d", "", 1, [("slot conflict for dev-libs/aub0d:0", 1)])],
+    )),
     ('y', 'b c a', 1, _AUB0_TEXT_0, _AUB0_TEXT_1),
     ('y', 'b a c', 1, _AUB0_TEXT_0, _AUB0_TEXT_1),
-    ('y', 'a c b', 1, _AUB0_TEXT_3, _AUB0_TEXT_1),
-    ('y', 'a b c', 1, _AUB0_TEXT_4, _AUB0_TEXT_1),
+    ('y', 'a c b', 1, _AUB0_TEXT_3, _AUB0_TEXT_1 + _backtrack_summary(
+        2,
+        [("dev-libs/aub0d", "", 1, [("slot conflict for dev-libs/aub0d:0", 1)])],
+    )),
+    ('y', 'a b c', 1, _AUB0_TEXT_4, _AUB0_TEXT_1 + _backtrack_summary(
+        3,
+        [("dev-libs/aub0d", "", 2, [
+            ("slot conflict for dev-libs/aub0d:0", 1),
+            (">=dev-libs/aub0d-1 required by dev-libs/aub0c-0 is unsatisfied", 1),
+        ])],
+    )),
     ('y', 'b a', 1, _AUB0_TEXT_0, _AUB0_TEXT_1),
     ('y', 'a b', 1, _AUB0_TEXT_5, _AUB0_TEXT_1),
     ('n', 'c b a', 1, _AUB0_TEXT_0, _AUB0_TEXT_1),
@@ -30920,10 +31041,15 @@ def test_353_usepkgonly_missing_dependency_says_binary_packages_even_when_mergin
         '(dependency required by "app-misc/u257par-1::testrepo" [binary])',
         '(dependency required by "app-misc/u257par" [argument])',
     ]
+    summary = [""] + _backtrack_lines(
+        1,
+        [("app-misc/u257prov", "", 1, [("app-misc/u257prov:0/1= required by app-misc/u257par-1 is unsatisfied", 1)])],
+    ) + [""]
     for args in (["--pretend", "--usepkgonly"], ["--usepkgonly"], ["-K"], ["-q", "-K"]):
         r = _run([str(emerge_binary)], [*args, "app-misc/u257par"], env)
         assert r.returncode == 1, (args, r.stdout, r.stderr)
-        assert r.stderr.splitlines() == expected, (args, r.stderr)
+        want = expected if "-q" in args else expected + summary
+        assert r.stderr.splitlines() == want, (args, r.stderr)
     # Without `--usepkgonly` the wording stays "ebuilds".
     plain = _run([str(emerge_binary)], ["--pretend", "app-misc/u257nosuchpkg"], env)
     assert plain.returncode == 1
@@ -31093,6 +31219,7 @@ def test_278_printed_cycle_starts_where_portages_shortest_cycle_starts(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
+        + _ignored_runtime_warning([("virtual/u278make-0", "dev-util/u278make-1")])
     )
 
 
@@ -35450,17 +35577,24 @@ def test_f490_orphaned_version_pin_does_not_block_the_upgrade_like_portage(
     assert result.stderr == ""
 
 
-def _gx_unsat_abort(result, atom, parent):
+def _gx_unsat_abort(result, atom, parent, backtrack: bool = True):
     """Shared assertion of the #494-#496 unsatisfiable-dependency pins:
     Portage 3.0.82.2 `_show_unsatisfied_dep` (depgraph.py:7031) prints the
     bare `no ebuilds to satisfy` line plus the parent chain, rc 1."""
     assert result.returncode == 1
     _assert_abort_preamble(result.stdout)
-    assert result.stderr.strip().splitlines() == [
+    cp = atom.split(":", 1)[0]
+    expected = [
         f'emerge: there are no ebuilds to satisfy "{atom}".',
         f'(dependency required by "dev-libs/{parent}-1.0::testrepo" [ebuild])',
         f'(dependency required by "dev-libs/{parent}" [argument])',
     ]
+    if backtrack:
+        expected += [""] + _backtrack_lines(
+            1,
+            [(cp, "", 1, [(f"{atom} required by dev-libs/{parent}-1.0 is unsatisfied", 1)])],
+        )
+    assert result.stderr.strip().splitlines() == expected
 
 
 def test_slot_only_dependency_atom_resolves_when_the_slot_exists(emerge_binary, fixture_env):
@@ -35510,7 +35644,7 @@ def test_use_dep_default_minus_makes_an_absent_flag_fail_the_match(emerge_binary
     treated the absent flag as satisfied, or as an invalid-metadata mask
     (the unrelated 1284 shape), would differ in rc or wording."""
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/gxuddbad"], fixture_env)
-    _gx_unsat_abort(result, "dev-libs/gxuddtarget[flag(-)]", "gxuddbad")
+    _gx_unsat_abort(result, "dev-libs/gxuddtarget[flag(-)]", "gxuddbad", backtrack=False)
 
 
 @pytest.mark.parametrize(
@@ -35699,18 +35833,28 @@ def _cdd_trunc(max_flags: int, a: str, b: str, flags: str, cpv: str) -> str:
     )
 
 
+def _cdd_hint(cpv: str, flags: str) -> str:
+    return (
+        f"\nAlternatively, emerge --cycle-break=y might build {cpv} twice,\n"
+        f'first with USE="{flags}" and then as requested.\n'
+    )
+
+
 _CDD_STDERR = {
     "neg": _cdd_ring("cddnega-1", "cddnegb-1", ", USE=-system-b")
-    + _cdd_change("dev-libs/cddnega-1", "+system-b"),
+    + _cdd_change("dev-libs/cddnega-1", "+system-b")
+    + _cdd_hint("dev-libs/cddnega-1", "system-b"),
     "unrelated": _cdd_ring("cddunra-1", "cddunrb-1", "") + _CDD_ADVISORY,
     "several": _cdd_ring("cddseva-1", "cddsevb-1", ", USE=doc nls")
-    + _cdd_change("dev-libs/cddseva-1", "-doc -nls"),
+    + _cdd_change("dev-libs/cddseva-1", "-doc -nls")
+    + _cdd_hint("dev-libs/cddseva-1", "-doc -nls"),
     "test": _cdd_ring("cddtsta-1", "cddtstb-1", ", USE=test")
     + _cdd_test_block("dev-libs/cddtsta-1")
     + _cdd_change("dev-libs/cddtsta-1", "-test"),
     "testdoc": _cdd_ring("cddtdoa-1", "cddtdob-1", ", USE=doc test")
     + _cdd_test_block("dev-libs/cddtdoa-1")
-    + _cdd_change("dev-libs/cddtdoa-1", "-doc -test"),
+    + _cdd_change("dev-libs/cddtdoa-1", "-doc -test")
+    + _cdd_hint("dev-libs/cddtdoa-1", "-doc -test"),
     "go": _cdd_self("cddgo"),
     "gou": _cdd_self("cddgou"),
     "gok": _cdd_self("cddgok"),
@@ -35830,6 +35974,7 @@ def _cdr(
     truncated=(),
     max_use=10,
     cat="dev-libs",
+    cycle_break=(),
 ):
     def q(name):
         return name if "/" in name else f"{cat}/{name}"
@@ -35856,6 +36001,10 @@ def _cdr(
         ],
         "search_truncated": [q(n) for n in truncated],
         "max_affecting_use": max_use,
+        "cycle_break": [
+            {"package": q(pkg), "use_changes": [dict(c) for c in changes]}
+            for pkg, changes in cycle_break
+        ],
     }
 
 
@@ -35866,6 +36015,7 @@ _CDR_SHAPES = {
             [["cddnegb-1", "cddnega-1"], ["cddnega-1", "cddnegb-1"]],
             [("cddnega-1", "cddnegb-1", ["system-b"]), ("cddnegb-1", "cddnega-1", [])],
             solutions=[("cddnega-1", [{"system-b": True}])],
+            cycle_break=[("cddnega-1", [{"system-b": True}])],
         ),
     ),
     "unrelated": (
@@ -35881,6 +36031,7 @@ _CDR_SHAPES = {
             [["cddsevb-1", "cddseva-1"], ["cddseva-1", "cddsevb-1"]],
             [("cddseva-1", "cddsevb-1", ["doc", "nls"]), ("cddsevb-1", "cddseva-1", [])],
             solutions=[("cddseva-1", [{"doc": False, "nls": False}])],
+            cycle_break=[("cddseva-1", [{"doc": False, "nls": False}])],
         ),
     ),
     "go": (
@@ -35920,7 +36071,7 @@ _CDR_SHAPES = {
         ),
     ),
     "ring4": (
-        ["--pretend", "dev-libs/cyc4a"],
+        ["--pretend", "--autounmask-use=n", "dev-libs/cyc4a"],
         _cdr(
             [
                 ["cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0"],
@@ -35935,6 +36086,7 @@ _CDR_SHAPES = {
                 ("cyc4d-1.0", "cyc4a-1.0", []),
             ],
             solutions=[("cyc4a-1.0", [{"x": False}])],
+            cycle_break=[("cyc4a-1.0", [{"x": False}])],
         ),
     ),
     "self": (
@@ -36433,8 +36585,8 @@ def _dup_basename_env(fixture_env, tmp_path):
     size = (tmp_path / "pkgdir" / "app-misc" / "dup-1.0.tbz2").stat().st_size
     assert size == (tmp_path / "pkgdir" / "dev-libs" / "dup-1.0.tbz2").stat().st_size
     keys = ["BDEPEND", "BUILD_ID", "BUILD_TIME", "CHOST", "CPV", "DEFINED_PHASES",
-            "DEPEND", "EAPI", "IDEPEND", "IUSE", "KEYWORDS", "LICENSE", "PDEPEND",
-            "PROPERTIES", "PROVIDES", "RDEPEND", "repository", "REQUIRES",
+            "DEPEND", "EAPI", "IDEPEND", "IUSE", "KEYWORDS", "LICENSE", "MASKED_USE",
+            "PDEPEND", "PROPERTIES", "PROVIDES", "RDEPEND", "repository", "REQUIRES",
             "RESTRICT", "SIZE", "SLOT", "USE", "PATH", "_mtime_"]
     vals = {"BUILD_ID": "1", "BUILD_TIME": "1000", "CPV": "app-misc/dup-1.0",
             "DEFINED_PHASES": "-", "EAPI": "8", "KEYWORDS": "amd64", "SLOT": "0",
@@ -37078,6 +37230,7 @@ def test_513_parent_profile_warns_before_the_leaf(emerge_binary, fixture_env, tm
     assert result.stderr == (
         _VIRT_WARN.format(file=f"{parent_dir}/virtuals")
         + _VIRT_WARN.format(file=f"{profile_dir}/virtuals")
+        + _ignored_runtime_warning([("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")])
     ), result.stderr
 
 
@@ -37087,10 +37240,14 @@ def test_513_comment_and_one_token_virtuals_files_are_silent(emerge_binary, fixt
     env, _, _ = _virtuals_env(fixture_env, tmp_path, profile="# nothing to see\n")
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/dccyca"], env)
     assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
+    assert result.stderr == _ignored_runtime_warning(
+        [("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")]
+    )
     env, _, _ = _virtuals_env(fixture_env, tmp_path / "second", profile="virtual/editor\n")
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/dccyca"], env)
-    assert result.stderr == ""
+    assert result.stderr == _ignored_runtime_warning(
+        [("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")]
+    )
 
 
 def test_513_user_profile_virtuals_warn_as_the_last_profile(emerge_binary, fixture_env, tmp_path):
@@ -37100,7 +37257,10 @@ def test_513_user_profile_virtuals_warn_as_the_last_profile(emerge_binary, fixtu
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/dccyca"], env)
     assert result.returncode == 0, result.stderr
     user_profile = f"{tmp_path}/cfg/etc/portage/profile/virtuals"
-    assert result.stderr == _VIRT_WARN.format(file=user_profile), result.stderr
+    assert result.stderr == (
+        _VIRT_WARN.format(file=user_profile)
+        + _ignored_runtime_warning([("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")])
+    ), result.stderr
 
 
 def test_513_user_virtuals_block_follows_the_profile_warning_under_pretend(emerge_binary, fixture_env, tmp_path):
@@ -37111,7 +37271,11 @@ def test_513_user_virtuals_block_follows_the_profile_warning_under_pretend(emerg
     )
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/dccyca"], env)
     assert result.returncode == 0, result.stderr
-    assert result.stderr == _VIRT_WARN.format(file=f"{profile_dir}/virtuals") + _VIRT_USER
+    assert result.stderr == (
+        _VIRT_WARN.format(file=f"{profile_dir}/virtuals")
+        + _VIRT_USER
+        + _ignored_runtime_warning([("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")])
+    )
 
 
 def test_513_an_empty_user_virtuals_file_still_gets_the_block(emerge_binary, fixture_env, tmp_path):
@@ -37120,7 +37284,10 @@ def test_513_an_empty_user_virtuals_file_still_gets_the_block(emerge_binary, fix
     env, _, _ = _virtuals_env(fixture_env, tmp_path, user="")
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/dccyca"], env)
     assert result.returncode == 0, result.stderr
-    assert result.stderr == _VIRT_USER
+    assert result.stderr == (
+        _VIRT_USER
+        + _ignored_runtime_warning([("dev-libs/dccyca-1.0", "dev-libs/dccycb-1.0")])
+    )
 
 
 def test_513_user_block_is_not_printed_for_info(emerge_binary, fixture_env, tmp_path):
@@ -37304,6 +37471,7 @@ def test_517b_backtrack0_g216top_remainder_lists_flat_merge_rows_like_portage(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
+        + _ignored_runtime_warning([("dev-libs/g216mid-1.0", "dev-lang/g216comp-1.0")])
     )
 
 
@@ -37343,6 +37511,7 @@ def test_517b_backtrack0_ccd5a_remainder_nests_under_nomerge_like_portage(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
+        + _ignored_runtime_warning([("virtual/ccd5v-1.6.0", "dev-libs/ccd5a-6.1.10.3")])
     )
 
 
@@ -37388,7 +37557,7 @@ def test_518_onlydeps_json_lists_ab_before_ba_like_portage(emerge_binary, fixtur
 
     rust = _run(
         [str(emerge_binary)],
-        ["--pretend", "--circular-deps-report=json", "--onlydeps", "dev-libs/usecyclea"],
+        ["--pretend", "--autounmask-use=n", "--circular-deps-report=json", "--onlydeps", "dev-libs/usecyclea"],
         fixture_env,
     )
     assert rust.returncode == 1
@@ -39887,12 +40056,12 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
     a parent of the 5.44 node (`depgraph.py` 8799-8809 sends only
     graph-unsatisfied dependencies to the vdb test); it keeps `=5.42*` through
     the Q19 leak. Both conflict choices then carry two atoms, 5.42 is masked
-    first, and the search takes 6 tries. portuale dropped the `=5.44*` row and
-    printed 2/20.
+    first, and the search takes 5 tries on Portage 3.0.84. portuale dropped the `=5.44*` row
+    and printed 2/20 before the backtracking mask changes.
 
     Oracle: host Portage 3.0.83, same argv, ad-hoc ROOT with the same vdb
     entries and world (portuale `LLM/evidence/2026-11-06-sweep/606/`):
-    `emerge -p` prints `N p590vpull-1`, `backtrack: 6/20`, the skip block with
+    `emerge -p` prints `N p590vpull-1`, `backtrack: 5/20` on 3.0.84, the skip block with
     both virtuals' `=5.42*`, rc 0; `-p --backtrack=0 --verbose-conflicts`
     prints the block with `p590vpull-2` and `p590vva-1` under 5.44 and both
     virtuals under 5.42, rc 1. Rows inside one instance are compared as sets;
@@ -39901,7 +40070,7 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
     env = _b1_env(fixture_env, root)
     got = _run([str(emerge_binary)], ["--pretend", "dev-libs/p590vpull"], env)
     assert got.returncode == 0, got.stdout
-    assert "(backtrack: 6/20)" in got.full_stdout, got.full_stdout
+    assert "(backtrack: 5/20)" in got.full_stdout, got.full_stdout
     assert _b1_merges(got.stdout) == [
         f"[ebuild  N     ] dev-libs/p590vpull-1 to {root}"
     ], got.stdout

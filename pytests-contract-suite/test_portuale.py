@@ -2090,7 +2090,8 @@ def test_ebuild_debug_flag_enables_real_set_x_tracing(ebuild_binary, tmp_path):
         env=env,
     )
     assert not any(
-        line.startswith("+ ") for line in without_debug.stderr.splitlines()
+        line.startswith("+") and ".sh:" in line.split(" ", 1)[0]
+        for line in without_debug.stderr.splitlines()
     )
 
     # A fresh builddir for the second leg: since #351 S5 a stamped phase
@@ -2109,7 +2110,10 @@ def test_ebuild_debug_flag_enables_real_set_x_tracing(ebuild_binary, tmp_path):
     )
     # Since #351 S6 bash's stderr rides stdout through the foreground tee
     # (Portage S0 cells m01/m02), so the set-x trace shows up there.
-    assert any(line.startswith("+ ") for line in with_debug.stdout.splitlines())
+    assert any(
+        line.startswith("+") and ".sh:" in line.split(" ", 1)[0]
+        for line in with_debug.stdout.splitlines()
+    )
 
 
 def _real_build_env(tmp_path):
@@ -4409,11 +4413,17 @@ def test_emerge_debug_flag_enables_set_x_in_the_build_phases(emerge_binary, tmp_
 
     plain = _run([])
     assert plain.returncode == 0, plain.stderr
-    assert not any(ln.startswith("+ ") for ln in plain.stderr.splitlines())
+    assert not any(
+        ln.startswith("+") and ".sh:" in ln.split(" ", 1)[0]
+        for ln in plain.stderr.splitlines()
+    )
 
     debug = _run(["--debug"])
     assert debug.returncode == 0, debug.stderr
-    assert any(ln.startswith("+ ") for ln in debug.stderr.splitlines())
+    assert any(
+        ln.startswith("+") and ".sh:" in ln.split(" ", 1)[0]
+        for ln in debug.stderr.splitlines()
+    )
 
 
 def test_emerge_atom_source_build_sees_the_resolved_use_and_build_flags(
