@@ -14595,7 +14595,7 @@ def test_ebuild_digest_signs_the_manifest_portages_shape(ebuild_binary, tmp_path
     )
     assert result.returncode == 0, result.stderr
     signed = (ebuild.parent / "Manifest").read_text()
-    assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n")
+    assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n")
     portage_signed = (MANIFEST_SIGNED_ROOT / "thick.Manifest.asc").read_text()
     assert _clearsigned_manifest_body(signed) == _clearsigned_manifest_body(portage_signed)
     verified = subprocess.run(
