@@ -120,7 +120,11 @@
 - id: l0-perl-co-upgrade-698
   layer: l0
   categories: [extra, missing]
-  slugs: ["dev-lang_perl"]
+  slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
+          "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
+          "dev-ruby_rake", "dev-texlive_texlive-latex", "gnome-base_gnome-shell",
+          "kde-apps_kdecore-meta", "media-gfx_gimp",
+          "virtual_perl-ExtUtils-MakeMaker"]
   match: [
       "ebuild dev-lang/perl-5.44.0:0/5.44 present for portuale, absent for real",
       "ebuild dev-perl/Capture-Tiny-0.500.0-r1 present for portuale, absent for real",
@@ -140,6 +144,7 @@
       "ebuild dev-perl/PerlIO-utf8_strict-0.10.0 present for portuale, absent for real",
       "ebuild dev-perl/Pod-Parser-1.660.0 present for portuale, absent for real",
       "ebuild dev-perl/SGMLSpm-1.1-r2 present for portuale, absent for real",
+      "ebuild dev-perl/Sub-Name-0.280.0-r1 present for portuale, absent for real",
       "ebuild dev-perl/Syntax-Keyword-Try-0.310.0 present for portuale, absent for real",
       "ebuild dev-perl/TermReadKey-2.380.0-r1 present for portuale, absent for real",
       "ebuild dev-perl/Text-CharWidth-0.40.0-r2 present for portuale, absent for real",
@@ -147,6 +152,7 @@
       "ebuild dev-perl/Unicode-LineBreak-2019.1.0-r2 present for portuale, absent for real",
       "ebuild dev-perl/XS-Parse-Keyword-0.490.0-r1 present for portuale, absent for real",
       "ebuild dev-perl/YAML-Tiny-1.760.0-r1 present for portuale, absent for real",
+      "ebuild perl-core/Encode-3.210.0 present for real, absent for portuale",
       "ebuild perl-core/File-Temp-0.231.200 present for portuale, absent for real",
       "ebuild virtual/perl-CPAN-2.380.0-r1 present for portuale, absent for real",
       "ebuild virtual/perl-CPAN-Meta-2.150.13 present for portuale, absent for real",
@@ -177,37 +183,72 @@
     `dev-lang/perl` at 5.42 (`R` plus a skipped-update block) because installed `virtual/perl-*`
     and `dev-perl/*` hold the old slot; portuale checks that every holder has a route (rebuild, or
     a newer version whose tree deps accept 5.44) and, since they all do, plans perl 5.44 and the
-    holders together. #734: the rows are listed one by one (the 48 packages the co-upgrade adds
-    to the `dev-lang/perl` plan and the 5.42.2 row Portage plans), no longer every row with
-    "perl" in it; the other nine cells have no such row, so any new one there is unexplained.
-    l0-health checks the plan keeps every dependency.
+    holders together. #734: the rows are listed one by one (the packages the co-upgrade adds and
+    the 5.42.2 row Portage plans), no longer every row with "perl" in it. Portage 3.0.84's
+    `_atom_has_any_of_alternative` tolerance lets the same co-upgrade start from every cell that
+    pulls a perl dependency, so the same named rows are accepted there; any row not listed above
+    stays unexplained. l0-health checks the plan keeps every dependency.
   owner: charter
 
 - id: l0-perl-co-upgrade-698-po4a
   layer: l0
   categories: [extra]
-  slugs: ["dev-lang_perl"]
-  match: "app-text/po4a-0.74-r1 present for portuale, absent for real"
+  slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
+          "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
+          "dev-ruby_rake", "dev-texlive_texlive-latex", "gnome-base_gnome-shell",
+          "kde-apps_kdecore-meta", "media-gfx_gimp",
+          "virtual_perl-ExtUtils-MakeMaker"]
+  match: "ebuild app-text/po4a-0.74-r1 present for portuale, absent for real"
   reason: >
     The one holder of `dev-lang/perl:0/5.42=` whose name has no "perl" in it: it is rebuilt with
-    the others by the co-upgrade (l0-perl-co-upgrade-698).
+    the others by the co-upgrade (l0-perl-co-upgrade-698), including the cells where the Portage
+    3.0.84 `||` tolerance lets that co-upgrade start.
   owner: charter
 
 - id: l0-perl-co-upgrade-698-consequences
   layer: l0
-  categories: [skipped-updates, totals]
-  slugs: ["app-text_texlive", "app-text_texlive-core", "dev-db_mariadb", "dev-lang_perl",
-          "dev-lang_ruby", "dev-perl_XML-Parser", "dev-ruby_rake",
-          "dev-texlive_texlive-latex", "kde-apps_kdecore-meta",
+  categories: [skipped-updates, totals, version, flags, order, error]
+  slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
+          "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
+          "dev-ruby_rake", "dev-texlive_texlive-latex", "gnome-base_gnome-shell",
+          "kde-apps_kdecore-meta", "kde-plasma_plasma-meta", "media-gfx_gimp",
           "virtual_perl-ExtUtils-MakeMaker"]
-  match: ["skipped-update block present for real, absent for portuale: dev-lang/perl:0",
-          "real Total 1 vs portuale Total 49"]
+  match: [
+      "skipped-update block present for real, absent for portuale: dev-lang/perl:0",
+      "real Total 1 vs portuale Total 49",
+      "virtual/perl-CPAN-Meta-Requirements: real 2.143.0-r1 vs portuale 2.145.0",
+      "virtual/perl-Compress-Raw-Bzip2: real 2.213.0 vs portuale 2.218.0",
+      "virtual/perl-ExtUtils-MakeMaker: real 7.760.0 vs portuale 7.780.0",
+      "virtual/perl-ExtUtils-MakeMaker: real flags [R] vs portuale [U]",
+      "virtual/perl-IO-Compress: real 2.213.0 vs portuale 2.223.0-r1",
+      "virtual/perl-Storable: real 3.370.0 vs portuale 3.410.0",
+      "virtual/perl-Time-HiRes: real 1.977.800 vs portuale 1.978.0",
+      "merge order diverges at #19: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
+      "merge order diverges at #23: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
+      "merge order diverges at #2: real acct-group/mysql vs portuale sys-libs/liburing",
+      "merge order diverges at #3: real dev-perl/Net-SSLeay vs portuale dev-perl/Regexp-IPv6",
+      "real Total 102 vs portuale Total 152",
+      "real Total 105 vs portuale Total 155",
+      "real Total 146 vs portuale Total 196",
+      "real Total 18 vs portuale Total 67",
+      "real Total 184 vs portuale Total 231",
+      "real Total 230 vs portuale Total 277",
+      "real Total 256 vs portuale Total 306",
+      "real Total 31 vs portuale Total 81",
+      "real Total 62 vs portuale Total 111",
+      "real-only message: !!! Multiple package instances within a single package slot have been pulled",
+      "real-only message: !!! The following update(s) have been skipped due to unsatisfied dependencies",
+      "real-only message: !!! into the dependency graph, resulting in a slot conflict:",
+      "real-only message: !!! triggered by backtracking:",
+    ]
   reason: >
-    Consequences of l0-perl-co-upgrade-698: the package total of the `dev-lang/perl` cell moves
-    with the extra perl rows, and the skipped-update block is absent because nothing is skipped
-    any more. #734: the `order` category is no longer listed (no run of 2026-11-12 needs it; a
-    merge-order difference is judged by l0-health, property 2, and the order entries above) and
-    the totals row is the one cell's own.
+    Consequences of l0-perl-co-upgrade-698: the package total moves with the extra perl rows, the
+    skipped-update block is absent because nothing is skipped any more, and the affected perl
+    virtuals show their newer tree versions/flags. Portage 3.0.84's `_atom_has_any_of_alternative`
+    tolerance lets portuale take that co-upgrade path from more cells, where Portage 3.0.83 either
+    skips the perl update or stops at a slot conflict; the error headers and shifted merge order
+    are that same path. The order rows are judged by l0-health (property 2); every detail is named
+    so an unrelated change still surfaces.
   owner: charter
 
 - id: l0-pubgrub-736-virtual-not-merged

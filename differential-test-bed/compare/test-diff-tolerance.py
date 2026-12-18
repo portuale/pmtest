@@ -14,6 +14,7 @@ Run: python3 differential-test-bed/compare/test-diff-tolerance.py   (exit 0 = al
 """
 from __future__ import annotations
 
+import bz2
 import importlib.util
 import io
 import re
@@ -508,7 +509,42 @@ def build_327_cases(root: Path) -> None:
           rc == 1 and "[MISSING] /usr/share/extra" in out, out)
 
 
+def build_saved_env_3084_cases() -> None:
+    keep = "keepme () \n{\n    true\n}\n"
+    modern = bz2.compress(('declare -x A="1"\n' + keep + 'declare -x Z="2"\n').encode())
+    legacy = bz2.compress(
+        (
+            'declare -x A="1"\n'
+            "declare MASKED_USE\n"
+            "__pipestatus () \n{\n    return 0\n}\n"
+            "aclocal () \n{\n    true\n}\n"
+            "autoconf () \n{\n    true\n}\n"
+            "automake () \n{\n    true\n}\n"
+            "libtoolize () \n{\n    true\n}\n"
+            + keep
+            + 'declare -x Z="2"\n'
+        ).encode()
+    )
+    check(
+        "3.0.84 saved env: bare MASKED_USE and unsaved QA helpers normalise away",
+        norm_mod.norm_environment(legacy) == norm_mod.norm_environment(modern),
+    )
+    valued = bz2.compress(
+        ('declare -x A="1"\n' + "declare MASKED_USE=\"x\"\n" + keep + 'declare -x Z="2"\n').encode()
+    )
+    check(
+        "3.0.84 saved env near-miss: a valued MASKED_USE stays",
+        norm_mod.norm_environment(valued) != norm_mod.norm_environment(modern),
+    )
+    other = bz2.compress(('declare -x A="1"\n' + keep + "other () \n{\n    true\n}\n" + 'declare -x Z="2"\n').encode())
+    check(
+        "3.0.84 saved env near-miss: an unrelated function stays",
+        norm_mod.norm_environment(other) != norm_mod.norm_environment(modern),
+    )
+
+
 def main() -> int:
+    build_saved_env_3084_cases()
     with tempfile.TemporaryDirectory(prefix="difftol.") as td:
         root = Path(td)
         a = write_side(root, "a", "a" * 64, "d" * 32, extra=False)

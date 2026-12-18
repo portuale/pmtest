@@ -108,7 +108,12 @@ Applied by `normalize.py` to the unpacked `vdb.tar`:
 - `environment` (bzip2 → plain): drop `SRANDOM`, `EPOCHREALTIME`,
   `EPOCHSECONDS`, `SECONDS`, `BASHPID`, `BUILD_TIME`, `PPID`,
   any `/var/tmp/portage/<cat>/<pf>-<n>/` path → `<builddir>`,
-  `T=`, `WORKDIR=`, `HOSTNAME`, `SANDBOX_*` pids.
+  `T=`, `WORKDIR=`, `HOSTNAME`, `SANDBOX_*` pids. For the Portage 3.0.84
+  runtime delta against the 3.0.83 reference, also drop the bare
+  `declare MASKED_USE` line (MASKED_USE is now in the readonly metadata
+  list) and the saved QA helper definitions (`__pipestatus`, `aclocal`,
+  `autoconf`, `automake`, `libtoolize`) that 3.0.84 no longer saves; a
+  valued `MASKED_USE` or any other function still compares.
 - `repository` — trailing whitespace only.
 - `CONTENTS` — the `obj` lines carry `<path> <md5> <mtime>`; the
   `mtime` field is blanked, the `md5` kept (a real diff). `dir`/`sym`

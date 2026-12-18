@@ -230,13 +230,34 @@ ENV_MASK = re.compile(
 BUILDDIR = re.compile(r"/var/tmp/portage/[^ \t\"']+")
 
 
+# Portage 3.0.84 moves the saved-environment function snapshot after the QA
+# interceptors (so these helper functions are no longer saved) and adds
+# MASKED_USE to the readonly metadata declarations (saving a bare
+# `declare MASKED_USE` on every package). The 3.0.83 reference still carries
+# the functions and no MASKED_USE, so drop those exact 3.0.84 deltas.
+SAVED_ENV_3084_FUNCTIONS = frozenset(
+    {"__pipestatus", "aclocal", "autoconf", "automake", "libtoolize"}
+)
+
+
 def norm_environment(raw: bytes) -> str:
     try:
         text = bz2.decompress(raw).decode("utf-8", "replace")
     except OSError:
         text = raw.decode("utf-8", "replace")
     kept = []
+    skip_function = False
     for ln in text.splitlines():
+        if skip_function:
+            if ln == "}":
+                skip_function = False
+            continue
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*) \(\) $", ln)
+        if m and m.group(1) in SAVED_ENV_3084_FUNCTIONS:
+            skip_function = True
+            continue
+        if ln == "declare MASKED_USE":
+            continue
         if ENV_DROP.match(ln):
             continue
         ln = BUILDDIR.sub("<builddir>", ln)
