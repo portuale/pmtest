@@ -97,6 +97,7 @@ vm_define() {  # <name> <disk.qcow2> [seed.iso] -- (re)define a UEFI domain
     --os-variant gentoo \
     --boot loader=/usr/share/edk2/OvmfX64/OVMF_CODE_4M.qcow2,loader.readonly=yes,loader.type=pflash,nvram.template=/usr/share/edk2/OvmfX64/OVMF_VARS_4M.qcow2 \
     --network network="$VM_NET" --graphics none --noautoconsole --import \
+    --tpm none \
     > /dev/null
   # NOTE: shared memory backing is for virtiofs hotplug (vm_share_pm);
   # 9p cannot be hotplugged at all, which is why the PM checkout rides
