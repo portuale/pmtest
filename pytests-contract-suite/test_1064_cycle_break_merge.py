@@ -146,13 +146,6 @@ def test_cycle_break_failed_transient_build_drops_what_needed_it(
     assert "dropped because it requires dev-libs/p1064ft" in flat, out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "backlog #1065: `--resume --skipfirst` skips both p1064ft rows but does "
-        "not re-check the tail, so p1064hb is merged without its dependency"
-    ),
-)
 def test_cycle_break_resume_skipfirst_skips_the_final_build_too(
     emerge_binary, tmp_path
 ):
@@ -167,3 +160,18 @@ def test_cycle_break_resume_skipfirst_skips_the_final_build_too(
     assert "dropped due to" in out, out
     assert not _installed(root, FT)
     assert not _installed(root, HB)
+
+
+def test_resume_skipfirst_drops_a_row_that_needed_the_skipped_one(
+    emerge_binary, tmp_path
+):
+    """The same rule without a cycle: `schedbaddep` needs the failing
+    `schedbad`, so skipping `schedbad` leaves it without its dependency."""
+    root = _bare_root(tmp_path, "plain-skipfirst")
+    rc, out = _emerge(emerge_binary, root, tmp_path, "dev-libs/schedbaddep")
+    assert rc != 0, out
+    rc, out = _emerge(emerge_binary, root, tmp_path, "--resume", "--skipfirst")
+    assert "dropped due to" in out, out
+    assert "dev-libs/schedbaddep-1.0 requires dev-libs/schedbad" in out, out
+    assert not _installed(root, "dev-libs/schedbad-1.0")
+    assert not _installed(root, "dev-libs/schedbaddep-1.0")
