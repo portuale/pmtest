@@ -60,35 +60,41 @@ rm -f "$GOLDEN"
 qemu-img create -F qcow2 -b "$BASE" -f qcow2 "$GOLDEN"
 echo ">>> golden overlay created"
 
-# --- 3. offline nbd customize -------------------------------------------
+# --- 3. offline customize (libguestfs, no nbd, no root) -----------------
+# libguestfs boots a tiny appliance VM, so this works in an unprivileged
+# container where qemu-nbd gets EPERM on NBD_SET_SOCK.
 echo ">>> offline customize (network, sshd, root key)"
-DEV=$(nbd_dev)
-sudo qemu-nbd --connect="$DEV" "$GOLDEN"
-trap 'sudo qemu-nbd --disconnect "$DEV" 2>/dev/null || true' EXIT
-sleep 2
-MNT=$(mktemp -d)
-sudo mount "${DEV}p2" "$MNT"
-sudo tee "$MNT/etc/systemd/network/20-wired.network" > /dev/null <<'EOF'
-[Match]
-Name=en* eth*
-[Network]
-DHCP=yes
+export LIBGUESTFS_BACKEND=direct
+export LIBGUESTFS_PATH="${LIBGUESTFS_PATH:-/usr/share/guestfs/appliance}"
+TMPC=$(mktemp -d)
+trap 'rm -rf "$TMPC"' EXIT
+printf '[Match]\nName=en* eth*\n[Network]\nDHCP=yes\n' > "$TMPC/20-wired.network"
+echo 'porttest-build' > "$TMPC/hostname"
+guestfish --rw -a "$GOLDEN" <<EOF
+run
+mount /dev/sda2 /
+mkdir-p /etc/systemd/network
+upload $TMPC/20-wired.network /etc/systemd/network/20-wired.network
+mkdir-p /etc/systemd/system/multi-user.target.wants
+ln-sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service
+mkdir-p /root/.ssh
+chmod 0700 /root/.ssh
+upload $VM_SSH_PUBKEY /root/.ssh/authorized_keys
+chmod 0600 /root/.ssh/authorized_keys
+upload $TMPC/hostname /etc/hostname
+download /etc/shadow $TMPC/shadow
 EOF
-sudo mkdir -p "$MNT/etc/systemd/system/multi-user.target.wants"
-sudo ln -sf /usr/lib/systemd/system/sshd.service \
-  "$MNT/etc/systemd/system/multi-user.target.wants/sshd.service"
-sudo mkdir -p "$MNT/root/.ssh"
-sudo cp "$VM_SSH_PUBKEY" "$MNT/root/.ssh/authorized_keys"
-sudo chmod 700 "$MNT/root/.ssh"
-sudo chmod 600 "$MNT/root/.ssh/authorized_keys"
-echo 'porttest-build' | sudo tee "$MNT/etc/hostname" > /dev/null
 # Unlock the root *account* while keeping password login impossible (`*`):
 # stock images ship `!*`, and sshd accepts the key but PAM kills the
 # session right after auth (spike/REPORT.md). Cloud images do the same.
-sudo sed -i 's/^root:!\*:/root:*:/' "$MNT/etc/shadow"
-sudo umount "$MNT"
-rmdir "$MNT"
-sudo qemu-nbd --disconnect "$DEV"
+sed -i 's/^root:!\*:/root:*:/' "$TMPC/shadow"
+guestfish --rw -a "$GOLDEN" <<EOF
+run
+mount /dev/sda2 /
+upload $TMPC/shadow /etc/shadow
+chmod 0640 /etc/shadow
+EOF
+rm -rf "$TMPC"
 trap - EXIT
 echo ">>> offline customize done"
 [ "$SKIP_FIRSTBOOT" = 1 ] && { echo ">>> stopping (--skip-firstboot)"; exit 0; }
