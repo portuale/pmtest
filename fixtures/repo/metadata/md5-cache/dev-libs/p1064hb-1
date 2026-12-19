@@ -1,0 +1,8 @@
+DEFINED_PHASES=install
+DEPEND=dev-libs/p1064ft
+DESCRIPTION=fixture package: harfbuzz side of a --cycle-break pair (#1064), needs p1064ft
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p1064ft
+SLOT=0
+_md5_=e158a030bca1e17d57e5a9943ca5dc83

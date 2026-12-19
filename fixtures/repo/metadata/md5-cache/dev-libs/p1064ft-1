@@ -1,0 +1,9 @@
+DEFINED_PHASES=install
+DEPEND=hb? ( dev-libs/p1064hb )
+DESCRIPTION=fixture package: freetype side of a --cycle-break pair (#1064), IUSE=+hb pulls p1064hb
+EAPI=8
+IUSE=+hb
+KEYWORDS=amd64
+RDEPEND=hb? ( dev-libs/p1064hb )
+SLOT=0
+_md5_=5697307c335a2cc9c301bce97c98b1aa

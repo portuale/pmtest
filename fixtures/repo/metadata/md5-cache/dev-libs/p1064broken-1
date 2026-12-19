@@ -1,0 +1,6 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: always fails to install, for the --cycle-break --keep-going test (#1064)
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=8153129301e0cf611a27feb29ef596b0
