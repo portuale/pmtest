@@ -67,8 +67,11 @@ def _installed(root, name, version, slot, rdepend=""):
         (entry / key).write_text(value + "\n")
 
 
-def _scenario(tmp_path):
-    """Config root, target root and the child environment."""
+def _scenario(tmp_path, newer_old=False):
+    """Config root, target root and the child environment. With `newer_old`
+    the tree offers `p1068old-2` (still pinning `lib` 1) and `meta-2` asks for
+    the new `qt` and `lib` itself, so the first walk, without `--deep`, moves
+    them."""
     repo = tmp_path / "repo"
     cfg = tmp_path / "cfg"
     root = tmp_path / "root"
@@ -97,8 +100,12 @@ def _scenario(tmp_path):
     _ebuild(repo, "p1068qt", "2", "0/2")
     _ebuild(repo, "p1068lib", "1", "0")
     _ebuild(repo, "p1068lib", "2", "0")
-    _ebuild(repo, "p1068meta", "2", "0", f"{CATEGORY}/p1068qt {CATEGORY}/p1068lib")
-    _ebuild(repo, "p1068old", "1", "0", "dev-libs/p1068qt:= =dev-libs/p1068lib-1*")
+    if newer_old:
+        _ebuild(repo, "p1068meta", "2", "0", f">={CATEGORY}/p1068qt-2 >={CATEGORY}/p1068lib-2")
+        _ebuild(repo, "p1068old", "2", "0", "dev-libs/p1068qt:= =dev-libs/p1068lib-1*")
+    else:
+        _ebuild(repo, "p1068meta", "2", "0", f"{CATEGORY}/p1068qt {CATEGORY}/p1068lib")
+        _ebuild(repo, "p1068old", "1", "0", "dev-libs/p1068qt:= =dev-libs/p1068lib-1*")
     write_repo_categories(repo)
 
     # The installed system before it.
@@ -158,3 +165,30 @@ def test_a_holder_only_a_replaced_package_needed_is_left_alone(
         assert wanted in rows, out
     assert "p1068old" not in rows, out
     assert "slot conflict" not in out, out
+
+
+@pytest.mark.parametrize("target", ["@world", "dev-libs/p1068meta"])
+def test_the_first_walk_does_not_upgrade_a_holder_only_a_replaced_package_needed(
+    emerge_binary, tmp_path, target
+):
+    """Without `--deep` the first walk's merges are the plan. That walk must
+    not schedule `p1068old` either: its newer version pins `lib` 1, the search
+    then masked `meta-2` and the plan came out empty (backlog #1071).
+
+    Expected from the charter (property 3: `meta`, `qt` and `lib` end at their
+    newest versions; property 1: no slot holds two packages)."""
+    env = _scenario(tmp_path, newer_old=True)
+    run = subprocess.run(
+        [str(emerge_binary), "--pretend", "--verbose", "--update", target],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    out = run.stdout + run.stderr
+    assert run.returncode == 0, out
+    rows = "\n".join(_rows(run.stdout))
+    for wanted in ("p1068qt-2", "p1068lib-2", "p1068meta-2"):
+        assert wanted in rows, out
+    assert "p1068old" not in rows, out
+    assert "masked or don't exist" not in out, out

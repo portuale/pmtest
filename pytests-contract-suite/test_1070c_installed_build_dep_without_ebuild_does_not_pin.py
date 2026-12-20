@@ -167,3 +167,32 @@ def test_installed_build_dep_without_an_ebuild_does_not_pin_the_slot(
     assert "p1070ctool-2" in text, out
     assert "p1070cgo-1" not in text, out
     assert "p1070cscc" not in text, out
+
+
+@pytest.mark.parametrize("binaries", [False, True])
+def test_without_deep_the_build_dep_of_a_package_without_ebuild_does_not_pin(
+    emerge_binary, tmp_path, binaries
+):
+    """Without `--deep` the first walk's merges are the plan and no second walk
+    can drop a hold. The installed BDEPEND of `p1070cscc` must not file a slot
+    conflict there either: it did, the search masked go 2, then tool 2, and the
+    plan came out empty with tool reported as "masked or don't exist"."""
+    env = _scenario(tmp_path, binaries)
+    extra = ["--usepkg"] if binaries else []
+    run = subprocess.run(
+        [
+            str(emerge_binary), "--pretend", "--verbose", "--update",
+            "--newuse", "--with-bdeps=y", *extra, "@world",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    out = run.stdout + run.stderr
+    assert run.returncode == 0, out
+    assert "slot conflict" not in out.lower(), out
+    text = "\n".join(_rows(run.stdout))
+    assert "p1070cgo-2" in text, out
+    assert "p1070ctool-2" in text, out
+    assert "p1070cscc" not in text, out
