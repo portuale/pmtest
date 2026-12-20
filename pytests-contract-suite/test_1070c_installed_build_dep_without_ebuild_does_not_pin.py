@@ -17,6 +17,7 @@ import hashlib
 import os
 import subprocess
 
+import pytest
 from conftest import write_repo_categories
 
 CATEGORY = "dev-libs"
@@ -61,8 +62,23 @@ def _installed(root, name, version, slot, bdepend="", repository="t1070c"):
         (entry / key).write_text(value + "\n")
 
 
-def _scenario(tmp_path):
-    """Config root, target root and the child environment."""
+def _packages_index(pkgdir, binaries):
+    """A PKGDIR `Packages` index listing `binaries`, each (name, version,
+    slot, bdepend). Index-only entries are what the other pmtest fixtures use."""
+    pkgdir.mkdir(parents=True)
+    blocks = ["VERSION: 0\nTIMESTAMP: 0\nPACKAGES: %d\n" % len(binaries)]
+    for name, version, slot, bdepend in binaries:
+        blocks.append(
+            f"BDEPEND: {bdepend}\nCPV: {CATEGORY}/{name}-{version}\n"
+            f"DEFINED_PHASES: -\nDESCRIPTION: {name}-{version}\nEAPI: 8\nIUSE:\n"
+            f"KEYWORDS: amd64\nREPO: t1070c\nSLOT: {slot}\nUSE:\nBUILD_ID: 1\n"
+        )
+    (pkgdir / "Packages").write_text("\n".join(blocks))
+
+
+def _scenario(tmp_path, binaries=False):
+    """Config root, target root and the child environment. With `binaries`,
+    PKGDIR holds `p1070cgo-2` and a `p1070ctool-2` built against it."""
     repo = tmp_path / "repo"
     cfg = tmp_path / "cfg"
     root = tmp_path / "root"
@@ -79,8 +95,10 @@ def _scenario(tmp_path):
         f"[DEFAULT]\nmain-repo = t1070c\n\n[t1070c]\nlocation = {repo}\n"
     )
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/default")
+    pkgdir = tmp_path / "pkgdir"
     (cfg / "etc/portage/make.conf").write_text(
         f'PORTAGE_TMPDIR="{tmp_path / "pt"}"\nDISTDIR="{tmp_path / "dist"}"\n'
+        f'PKGDIR="{pkgdir}"\n'
     )
     (tmp_path / "pt").mkdir()
     (tmp_path / "dist").mkdir()
@@ -89,6 +107,14 @@ def _scenario(tmp_path):
     _ebuild(repo, "p1070cgo", "2", "0/2")
     _ebuild(repo, "p1070ctool", "2", "0", bdepend=f">={CATEGORY}/p1070cgo-2:=")
     write_repo_categories(repo)
+    if binaries:
+        _packages_index(
+            pkgdir,
+            [
+                ("p1070cgo", "2", "0/2", ""),
+                ("p1070ctool", "2", "0", f">={CATEGORY}/p1070cgo-2:0/2="),
+            ],
+        )
 
     go_dep = f">={CATEGORY}/p1070cgo-1:0/1="
     _installed(root, "p1070cgo", "1", "0/1")
@@ -104,6 +130,7 @@ def _scenario(tmp_path):
     env["PORTAGE_RUNNING_ROOT"] = str(root)
     env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
     env["DISTDIR"] = str(tmp_path / "dist")
+    env["PKGDIR"] = str(pkgdir)
     env["NOCOLOR"] = "yes"
     env.pop("EMERGE_DEFAULT_OPTS", None)
     return env
@@ -113,16 +140,18 @@ def _rows(out):
     return [line for line in out.splitlines() if line.startswith("[")]
 
 
+@pytest.mark.parametrize("binaries", [False, True])
 def test_installed_build_dep_without_an_ebuild_does_not_pin_the_slot(
-    emerge_binary, tmp_path
+    emerge_binary, tmp_path, binaries
 ):
     """go moves to 0/2 with no slot conflict, and scc, which has no ebuild, is
-    neither rebuilt nor refused."""
-    env = _scenario(tmp_path)
+    neither rebuilt nor refused. With binaries, go and tool come from PKGDIR."""
+    env = _scenario(tmp_path, binaries)
+    extra = ["--usepkg"] if binaries else []
     run = subprocess.run(
         [
             str(emerge_binary), "--pretend", "--verbose", "--update", "--deep",
-            "--newuse", "--with-bdeps=y", "@world",
+            "--newuse", "--with-bdeps=y", *extra, "@world",
         ],
         capture_output=True,
         text=True,
