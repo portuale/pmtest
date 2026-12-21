@@ -6,7 +6,7 @@ installed and listed in `package.mask`, `app` (installed, in world) is built
 against `lib:0/2=`. Portage plans `[ebuild UD] lib-1` and `[ebuild rR] app`;
 `--solver=pubgrub` does too, the default solver plans nothing (the built
 `:0/2=` atom matches no visible version, so the masked installed one is kept).
-Known gap, left open: the test stays a non-strict xfail until it is fixed.
+The default solver replaces the masked provider since #1089 was fixed.
 Oracle: Portage 3.0.84 `_slot_operator_trigger_reinstalls` plans
 `[ebuild UD] lib-1` and `[ebuild rR] app`. Charter property 1: the end state is
 consistent.
@@ -15,7 +15,6 @@ consistent.
 import shutil
 import subprocess
 
-import pytest
 
 from conftest import write_repo_categories
 from test_1077_binary_only_provider_build import CATEGORY, _ebuild, _installed, _scenario
@@ -23,10 +22,6 @@ from test_1077_binary_only_provider_build import CATEGORY, _ebuild, _installed, 
 LIB = f"{CATEGORY}/p1089lib"
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="backlog #1089: the default solver keeps the masked installed provider",
-)
 def test_masked_installed_provider_is_replaced_and_its_holder_rebuilt(emerge_binary, tmp_path):
     env = _scenario(tmp_path, 1)
     repo, root = tmp_path / "repo", tmp_path / "root"
