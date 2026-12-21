@@ -34,14 +34,14 @@ CATEGORY = "dev-libs"
 LIB = f"{CATEGORY}/p1077lib"
 
 
-def _ebuild(repo, name, version, slot, rdepend=""):
+def _ebuild(repo, name, version, slot, rdepend="", keywords="amd64", iuse=""):
     """One tree ebuild with its md5-cache entry."""
     import hashlib
 
     pf = f"{name}-{version}"
     text = (
-        f'EAPI=8\nDESCRIPTION="{pf}"\nSLOT="{slot}"\nKEYWORDS="amd64"\n'
-        f'RDEPEND="{rdepend}"\n'
+        f'EAPI=8\nDESCRIPTION="{pf}"\nSLOT="{slot}"\nKEYWORDS="{keywords}"\n'
+        f'RDEPEND="{rdepend}"\nIUSE="{iuse}"\n'
     )
     pkg_dir = repo / CATEGORY / name
     pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -49,7 +49,7 @@ def _ebuild(repo, name, version, slot, rdepend=""):
     cache_dir = repo / "metadata/md5-cache" / CATEGORY
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / pf).write_text(
-        f"DESCRIPTION={pf}\nEAPI=8\nKEYWORDS=amd64\nRDEPEND={rdepend}\n"
+        f"DESCRIPTION={pf}\nEAPI=8\nIUSE={iuse}\nKEYWORDS={keywords}\nRDEPEND={rdepend}\n"
         f"SLOT={slot}\n_md5_={hashlib.md5(text.encode()).hexdigest()}\n"
     )
 
