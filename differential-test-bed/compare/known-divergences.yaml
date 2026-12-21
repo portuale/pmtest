@@ -105,14 +105,22 @@
           "gnome-base_gnome-shell", "gnome-base_nautilus", "gui-libs_gtk_4",
           "kde-apps_kdecore-meta", "mail-client_thunderbird", "media-gfx_gimp", "media-video_vlc",
           "net-analyzer_wireshark", "net-misc_networkmanager", "www-client_firefox",
-          "x11-base_xorg-server", "x11-libs_gtk__3"]
+          "x11-base_xorg-server", "x11-libs_gtk__3",
+          "app-admin_sudo", "virtual_mta", "dev-qt_qtbase_6", "www-servers_apache",
+          "x11-wm_i3", "media-libs_mesa"]
   match: "merge order diverges"
   reason: >
     Backlog #558 closing re-triage (2026-11-09, bed l0-20261109T191937Z): a
     pure merge-order difference. The 2026-11-07 health run over the same
     probes reports no build-order, blocker or runtime violation attributable
     to the order, and the charter says an order difference that breaks
-    nothing is not chased. Masking tradeoff: this hides any order
+    nothing is not chased. Re-baseline #1092 (2026-12-21, bed l0-20261221T133519Z, tree
+    2026-12-19, Portage 3.0.84-r1): the six cells app-admin_sudo, virtual_mta, dev-qt_qtbase_6,
+    www-servers_apache, x11-wm_i3 and media-libs_mesa joined the list. Their merge lists hold
+    the same packages on both sides (no missing or extra row in those cells; the order row is
+    the only finding besides the libclc block of mesa), and that run's invariants check
+    reports 0 violations over all 120 portuale plans (and 0 on Portage's), so each plan is a
+    legal order (charter property 2). Masking tradeoff: this hides any order
     divergence in these cells; the health run, not this bed, is the gate
     for a real order defect.
   owner: charter
@@ -184,11 +192,17 @@
     and `dev-perl/*` hold the old slot; portuale checks that every holder has a route (rebuild, or
     a newer version whose tree deps accept 5.44) and, since they all do, plans perl 5.44 and the
     holders together. #734: the rows are listed one by one (the packages the co-upgrade adds and
-    the 5.42.2 row Portage plans), no longer every row with "perl" in it. Portage 3.0.84's
-    `_atom_has_any_of_alternative` tolerance lets the same co-upgrade start from every cell that
-    pulls a perl dependency, so the same named rows are accepted there (read from the 3.0.84
-    source, not measured: the bed runs 3.0.83-r1 and its frozen tree has no 3.0.84-r1); any row not
-    listed above stays unexplained. l0-health checks the plan keeps every dependency.
+    the 5.42.2 row Portage plans), no longer every row with "perl" in it. Measured on
+    2026-12-21 (bed l0-20261221T133519Z, Portage 3.0.84-r1, tree 2026-12-19): Portage 3.0.84-r1
+    does not start the co-upgrade either. In dev-lang_ruby and dev-ruby_rake (64 packages),
+    app-text_texlive (148), app-text_texlive-core (104), dev-texlive_texlive-latex (107),
+    dev-lang_perl, virtual_perl-ExtUtils-MakeMaker and dev-db_mariadb it plans no perl or
+    `virtual/perl-*` upgrade row and prints the skipped-update block; in app-office_libreoffice,
+    media-gfx_gimp, dev-perl_XML-Parser and kde-apps_kdecore-meta it ends with the perl
+    slot-conflict block (perl 5.42 against 5.44), and in XML-Parser and kdecore it exits 1
+    after "Backtracking did not find a solution in 11 attempts". Portuale plans the consistent
+    co-upgrade in all of them. Any row not listed above stays unexplained. The invariants
+    check of that run reports 0 violations, i.e. the plan keeps every dependency.
   owner: charter
 
 - id: l0-perl-co-upgrade-698-po4a
@@ -202,13 +216,14 @@
   match: "ebuild app-text/po4a-0.74-r1 present for portuale, absent for real"
   reason: >
     The one holder of `dev-lang/perl:0/5.42=` whose name has no "perl" in it: it is rebuilt with
-    the others by the co-upgrade (l0-perl-co-upgrade-698), including the cells where the Portage
-    3.0.84 `||` tolerance would let that co-upgrade start (read from source, not measured here).
+    the others by the co-upgrade (l0-perl-co-upgrade-698). Portage 3.0.84-r1 in this bed (bed
+    l0-20261221T133519Z, tree 2026-12-19) does not plan that rebuild in any of these cells: it
+    keeps perl 5.42 or ends in the perl slot-conflict block.
   owner: charter
 
 - id: l0-perl-co-upgrade-698-consequences
   layer: l0
-  categories: [skipped-updates, totals, version, flags, order, error]
+  categories: [skipped-updates, totals, version, flags, order, error, exit]
   slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
           "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
           "dev-ruby_rake", "dev-texlive_texlive-latex",
@@ -217,40 +232,71 @@
   match: [
       "skipped-update block present for real, absent for portuale: dev-lang/perl:0",
       "real Total 1 vs portuale Total 49",
+      "real Total 18 vs portuale Total 67",
+      "real Total 64 vs portuale Total 113",
+      "real Total 148 vs portuale Total 198",
+      "real Total 104 vs portuale Total 154",
+      "real Total 107 vs portuale Total 157",
+      "real Total 243 vs portuale Total 290",
+      "real Total 199 vs portuale Total 246",
       "virtual/perl-CPAN-Meta-Requirements: real 2.143.0-r1 vs portuale 2.145.0",
-      "virtual/perl-Compress-Raw-Bzip2: real 2.213.0 vs portuale 2.218.0",
       "virtual/perl-ExtUtils-MakeMaker: real 7.760.0 vs portuale 7.780.0",
       "virtual/perl-ExtUtils-MakeMaker: real flags [R] vs portuale [U]",
-      "virtual/perl-IO-Compress: real 2.213.0 vs portuale 2.223.0-r1",
       "virtual/perl-Storable: real 3.370.0 vs portuale 3.410.0",
       "virtual/perl-Time-HiRes: real 1.977.800 vs portuale 1.978.0",
-      "merge order diverges at #19: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
-      "merge order diverges at #23: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
+      "merge order diverges at #24: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
+      "merge order diverges at #20: real dev-perl/Try-Tiny vs portuale dev-perl/Dist-CheckConflicts",
       "merge order diverges at #2: real acct-group/mysql vs portuale sys-libs/liburing",
-      "merge order diverges at #3: real dev-perl/Net-SSLeay vs portuale dev-perl/Regexp-IPv6",
-      "real Total 102 vs portuale Total 152",
-      "real Total 105 vs portuale Total 155",
-      "real Total 146 vs portuale Total 196",
-      "real Total 18 vs portuale Total 67",
-      "real Total 184 vs portuale Total 231",
-      "real Total 230 vs portuale Total 277",
-      "real Total 256 vs portuale Total 306",
-      "real Total 31 vs portuale Total 81",
-      "real Total 62 vs portuale Total 111",
+      "real rc=1 portuale rc=0",
+      "merge-list comparison suppressed: real 36 lines / Total 36, portuale 83 lines / Total 83",
+      "merge-list comparison suppressed: real 261 lines / Total 261, portuale 308 lines / Total 308",
       "real-only message: !!! Multiple package instances within a single package slot have been pulled",
       "real-only message: !!! The following update(s) have been skipped due to unsatisfied dependencies",
       "real-only message: !!! into the dependency graph, resulting in a slot conflict:",
       "real-only message: !!! triggered by backtracking:",
+      "real-only message: !!! Backtracking did not find a solution in 11 attempts. It was",
+      "real-only message: !!! restarted most often because of the following packages, which may",
+      "real-only message: !!! indicate the actual problem:",
+      "portuale-only message: !!! The following installed packages are masked:",
     ]
   reason: >
-    Consequences of l0-perl-co-upgrade-698: the package total moves with the extra perl rows, the
-    skipped-update block is absent because nothing is skipped any more, and the affected perl
-    virtuals show their newer tree versions/flags. Portage 3.0.84's `_atom_has_any_of_alternative`
-    tolerance (read from source, not measured: see l0-perl-co-upgrade-698) lets portuale take that
-    co-upgrade path from more cells, where Portage 3.0.83 either
-    skips the perl update or stops at a slot conflict; the error headers and shifted merge order
-    are that same path. The order rows are judged by l0-health (property 2); every detail is named
-    so an unrelated change still surfaces.
+    Consequences of l0-perl-co-upgrade-698, measured in bed l0-20261221T133519Z (Portage
+    3.0.84-r1, tree 2026-12-19). (1) Portage keeps perl 5.42 and prints the skipped-update block
+    (dev-lang_perl, virtual_perl-ExtUtils-MakeMaker, dev-db_mariadb, dev-lang_ruby, dev-ruby_rake,
+    the texlive cells): portuale plans the co-upgrade, so the block is absent, the totals differ
+    (1/49, 18/67, 64/113, 148/198, 104/154, 107/157) and the perl virtuals show their newer
+    versions or flags. (2) Portage ends with the perl slot-conflict block in app-office_libreoffice
+    (243/290), media-gfx_gimp (199/246), plasma-meta and, with "Backtracking did not find a
+    solution in 11 attempts" and rc 1, in dev-perl_XML-Parser (36/83) and kde-apps_kdecore-meta
+    (261/308), where portuale exits 0 with the consistent plan; the three `!!!` lines of that
+    message, the rc and the suppressed list comparison are that same outcome. (3) In the three
+    cells where Portage ends in the skipped-update block (dev-lang_perl,
+    virtual_perl-ExtUtils-MakeMaker, dev-db_mariadb) it does not print "The following installed
+    packages are masked" (the installed glibc-2.43-r2 is masked by package.mask), which it prints
+    in 85 of 120 cells including the slot-conflict ones; portuale prints it as in every other cell,
+    so the notice is true and only Portage's own ending differs. The order rows (Try-Tiny vs
+    Dist-CheckConflicts, mariadb) are judged by the invariants check of that run, 0 violations
+    (property 2); every detail is named so an unrelated change still surfaces.
+  owner: charter
+
+- id: l0-libclc-skipped-update-1094
+  layer: l0
+  categories: [skipped-updates]
+  slugs: ["gui-libs_gtk_4", "x11-libs_gtk__3", "gnome-base_nautilus", "app-editors_gedit",
+          "media-libs_mesa", "www-client_firefox", "mail-client_thunderbird",
+          "net-analyzer_wireshark", "x11-base_xorg-server"]
+  match: "skipped-update block present for real, absent for portuale: llvm-runtimes/libclc:0"
+  reason: >
+    Backlog #1094 (closed, not a defect) and #1099 (default answer, 2026-12-21, bed
+    l0-20261221T133519Z, Portage 3.0.84-r1, tree 2026-12-19). In all nine cells both plans install
+    llvm-runtimes/libclc-22.1.8 (row `N`) together with dev-util/mesa_clc-26.2.7, whose
+    `LLVM_SLOT="22 -20 -21"` needs `=libclc-22*`. Portage first schedules libclc-23.1.6, hits
+    that conflict, backtracks to 22 and prints "WARNING: One or more updates/rebuilds have been
+    skipped" for libclc:0. Portuale picks 22 without trying 23, so nothing it settled on is a missed
+    update. Nothing is held back and nothing is left unsatisfied (properties 1 and 3); the block is
+    an advice that a newer libclc exists and names no error (property 5).
+    Masking tradeoff: it hides any other skipped-update block of these nine cells only if it names
+    libclc:0.
   owner: charter
 
 - id: l0-pubgrub-736-virtual-not-merged
