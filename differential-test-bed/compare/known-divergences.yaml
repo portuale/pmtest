@@ -195,7 +195,7 @@
   categories: [extra]
   slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
           "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
-          "dev-ruby_rake", "dev-texlive_texlive-latex", "gnome-base_gnome-shell",
+          "dev-ruby_rake", "dev-texlive_texlive-latex",
           "kde-apps_kdecore-meta", "media-gfx_gimp",
           "virtual_perl-ExtUtils-MakeMaker"]
   match: "ebuild app-text/po4a-0.74-r1 present for portuale, absent for real"
@@ -210,7 +210,7 @@
   categories: [skipped-updates, totals, version, flags, order, error]
   slugs: ["app-office_libreoffice", "app-text_texlive", "app-text_texlive-core",
           "dev-db_mariadb", "dev-lang_perl", "dev-lang_ruby", "dev-perl_XML-Parser",
-          "dev-ruby_rake", "dev-texlive_texlive-latex", "gnome-base_gnome-shell",
+          "dev-ruby_rake", "dev-texlive_texlive-latex",
           "kde-apps_kdecore-meta", "kde-plasma_plasma-meta", "media-gfx_gimp",
           "virtual_perl-ExtUtils-MakeMaker"]
   match: [
@@ -277,20 +277,6 @@
     The two `!!!` lines Portage prints with the skipped-update block of the `dev-lang/perl` pin
     (the block itself is l0-perl-co-upgrade-698-consequences). `--solver=pubgrub` prints neither
     line in these cells; the block is the information and is compared there.
-  owner: charter
-
-- id: l0-perl-skip-parent-list-658
-  layer: l0
-  categories: [skipped-updates]
-  slugs: ["app-text_texlive", "app-text_texlive-core", "dev-db_mariadb", "dev-lang_perl",
-          "dev-lang_ruby", "dev-perl_XML-Parser", "dev-ruby_rake",
-          "dev-texlive_texlive-latex", "kde-apps_kdecore-meta",
-          "virtual_perl-ExtUtils-MakeMaker"]
-  match: "dev-lang/perl:0: skipped package list differs"
-  reason: >
-    Backlog #658 (withdrawn 2026-11-10, charter): the `dev-lang/perl:0` skip block prints on both
-    sides, portuale's parent list is shorter than Portage's. Accepted:
-    informational rows only; the block itself, the packages and the plan are the same.
   owner: charter
 
 - id: l0-autounmask-masked-block-558
@@ -452,60 +438,6 @@
     exact. Re-tighten if diff.py stops truncating.
   owner: portage-bug
 
-- id: perl-cluster-hash-order-601
-  layer: l0
-  categories: [order]
-  slugs: ["MULTI_deep-update-world"]
-  match: "real virtual/perl-Test-Harness vs portuale virtual/perl-CPAN"
-  reason: >
-    Portage's merge order for the independent virtual/perl-* / dev-perl/*
-    leaves is PYTHONHASHSEED-dependent: `_serialize_tasks` (depgraph.py:9487)
-    emits them in `mygraph.order` via `get_nodes` (:9569) / `frontier_leaves`
-    (:9581), whose insertion order comes from the resolver's set-backed atom
-    iteration (`_iter_atoms_for_pkg`, depgraph.py:4988, over the set-backed
-    `InternalPackageSet`; the yielded `arg_atoms` order feeds `_add_pkg`'s
-    digraph.add calls, depgraph.py:3789-3793). Measured on the
-    bed's `-puvD @world` with seeds 0-5 (capture: portuale
-    `LLM/evidence/2026-10-28-601/task3-order-seeds.txt`): the rows come out
-    Test-Harness/Encode/Math-BigInt (0/2), Encode/Test-Harness/Math-BigInt
-    (1), Math-BigInt/Test-Harness/Encode (3/4), or
-    Encode/Math-BigInt/Test-Harness (5); one seed can also differ between its
-    two backtracking schedules. These packages have no dependency relation,
-    so the order is an artifact, not a contract. The bed pins seed 0
-    (layers/l0/in-container.sh); portuale is deterministic and none of the
-    six measured seeds reproduces its full cluster order. The #10
-    nghttp3/libseccomp swap was NOT this artifact: it was a real portuale
-    graph-order bug, fixed by counting the bias key as Portage's post-prune
-    graph does (Portage `depgraph.py:9540-9548`; portuale
-    `merge_order/mod.rs` `post_prune_parent_count`).
-    Masking tradeoff, stated plainly: this entry hides any future order
-    divergence in this cell whose first reported pair is exactly this one;
-    re-measure the seeds and re-tighten when the tree or the perl cluster
-    changes.
-    2026-11-07: portuale's side of the pair moved from virtual/perl-Encode to
-    virtual/perl-CPAN after the #680 merge-order fix (a rebuild now waits for
-    the run-time needs of its build-time dependencies). The two virtuals are
-    still independent of each other, so the pair is still an ordering
-    artifact; only the match text was updated.
-  owner: deepseek-v4.1-flash
-
-# --- #705 triage (2026-11-11) ---
-- id: l0-perl-co-upgrade-698-file-temp-use
-  layer: l0
-  categories: [use]
-  slugs: ["dev-lang_perl"]
-  match: "perl-core/File-Temp USE: real ['-test%'] vs portuale []"
-  reason: >
-    #705 (b), seen with `-pv --usepkg` and a populated PKGDIR. Follows from the
-    l0-perl-co-upgrade-698 version row: Portage upgrades perl-core/File-Temp to 0.231.200,
-    whose IUSE gains `test` (hence `-test%`); portuale rebuilds the installed 0.231.100-r1
-    (`rR`), which has no `test` flag, so it prints no USE. Where portuale plans 0.231.200
-    (mariadb, MakeMaker, the MULTI cells) it prints `USE="-test%"` like Portage. The configured
-    USE is the same on both sides. Whether rebuilding the installed version is as new as
-    possible is backlog #728. Masking tradeoff: exact string, one cell; it hides a display
-    regression on this one row only while portuale still picks 0.231.100-r1.
-  owner: charter
-
 - id: l0-pubgrub-705-perl-r-column
   layer: l0-pubgrub
   categories: [flags]
@@ -558,19 +490,4 @@
     the same, and the column only says why the package is there. Masking tradeoff: exact
     flag pair on one cell; it hides a missing `r` on a row whose package is rebuilt on both
     sides, and nothing else.
-  owner: charter
-
-- id: l0-perl-r-column-819
-  layer: l0
-  categories: [flags]
-  slugs: ["MULTI_deep-update-world"]
-  match: "dev-lang/perl: real flags [r U] vs portuale [U]"
-  reason: >
-    #819, #810. Both sides upgrade dev-lang/perl 5.42.2 -> 5.44.0 and both print the
-    "causes rebuilds for" block. Portage adds the `r` column because its backtrack filed
-    perl through `_slot_operator_update_backtrack` (depgraph.py:2459); the same upgrade
-    without that conflict prints a plain `U` in Portage too. Portuale marks `r` only for a
-    reinstall of the same version (commit 79439d30), so the mark means the same in every
-    plan (charter property 5). Masking tradeoff: exact flag pair on one cell; it hides a
-    missing `r` on a row that is also an upgrade, and nothing else.
   owner: charter
