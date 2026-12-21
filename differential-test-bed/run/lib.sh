@@ -262,7 +262,7 @@ run_options_stamp() {  # <run-dir> <layer>
 import json, os
 keys = ("L0_EMERGE_OPTS", "L0_PORTUALE_OPTS", "L0_PREPARE_PKGDIR",
         "L0_SKIP_MULTI", "L0_SKIP_INVARIANTS", "L0_PORTAGE_PIN")
-defaults = {"L0_EMERGE_OPTS": "-pv", "L0_PORTAGE_PIN": "3.0.83-r1"}
+defaults = {"L0_EMERGE_OPTS": "-pv", "L0_PORTAGE_PIN": "3.0.84-r1"}
 out = {"layer": os.environ["RO_LAYER"],
        "env": {k: os.environ.get(k) or defaults.get(k, "") for k in keys}}
 with open(os.path.join(os.environ["RO_DIR"], "run-options.json"), "w") as fh:

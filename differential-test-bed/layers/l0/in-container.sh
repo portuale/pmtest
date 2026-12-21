@@ -12,7 +12,7 @@
 #
 # Env:
 #   L0_SKIP_PORTAGE_UPGRADE=1   skip the `=sys-apps/portage-<PIN>` step
-#   L0_PORTAGE_PIN=3.0.83-r1    the portage version portuale mirrors
+#   L0_PORTAGE_PIN=3.0.84-r1    the portage version portuale mirrors
 #   L0_EMERGE_OPTS="-pv"        emerge flags for every probe
 #   L0_PORTUALE_OPTS=""         extra flags for portuale's argv only
 #                               (e.g. `--solver=pubgrub` for the #34 pubgrub
@@ -32,7 +32,7 @@
 set -u
 ATOMLIST=${1:?atom list path}
 OUTDIR=${2:?output dir}
-PIN=${L0_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L0_PORTAGE_PIN:-3.0.84-r1}
 EOPTS=${L0_EMERGE_OPTS:--pv}
 POPTS=${L0_PORTUALE_OPTS:-}
 

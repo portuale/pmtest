@@ -20,7 +20,7 @@ export MAKEOPTS="${MAKEOPTS:--j2}"
 # (and the two values 3.0.82.2 still warns about). FEATURES is incremental.
 export FEATURES="${FEATURES:-} -cgroup -observability -ipc-sandbox -network-sandbox -pid-sandbox"
 
-PIN=${L32_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L32_PORTAGE_PIN:-3.0.84-r1}
 
 log() { printf '[l32-cell] %s\n' "$*"; }
 

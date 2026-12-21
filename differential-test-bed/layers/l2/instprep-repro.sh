@@ -47,7 +47,7 @@ cat > /etc/portage/repos.conf/porttest.conf <<-EOF
 
 # same base on both sides (Portage's behaviour is the pin's)
 if [ "${L2_SKIP_PORTAGE_UPGRADE:-0}" != 1 ]; then
-  PIN=${L2_PORTAGE_PIN:-3.0.83-r1}
+  PIN=${L2_PORTAGE_PIN:-3.0.84-r1}
   cur=$(/usr/sbin/emerge --version 2>/dev/null | sed -n 's/^Portage \([0-9.]*\).*/\1/p')
   if [ "$cur" != "${PIN%-r[0-9]*}" ]; then
     log "upgrading portage $cur -> $PIN"

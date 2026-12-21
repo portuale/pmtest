@@ -11,11 +11,11 @@ if [[ ! -d ${BASEDIR} ]] ; then echo "failed discovery of workdir" ; exit 1 ; fi
 
 declare -a REPOS=( gentoo buildovl )
 declare -A LAST_COMMIT
-LAST_COMMIT["gentoo"]="61107b97655122283c748b42a0d8991cf9594719"
-LAST_COMMIT["buildovl"]="864517263aa09d5785230aa3edc97b63547b460c"
+LAST_COMMIT["gentoo"]="61fc3c00f56d60185e9ed146f22a7c5e270ec576"
+LAST_COMMIT["buildovl"]="1cb615be9e50e6f5e2bbb8446de8693ab22d37a6"
 # The `--shallow-since` cutoff per repo for fetching its LAST_COMMIT:
-# must stay AT OR BEFORE that commit's own date (gentoo 2026-10-23,
-# buildovl 2026-08-27) or `git fetch --shallow-since` prunes the very
+# must stay AT OR BEFORE that commit's own date (gentoo 2026-12-19,
+# buildovl 2026-12-15) or `git fetch --shallow-since` prunes the very
 # commit being fetched -- and AT OR AFTER the shallow boundary of the
 # local clone under repos/<repo> (the gentoo clone only holds complete history
 # after its shallow boundary 22cdf70 (2026-10-23T07:15:37Z), an older cutoff fails with "Could not read"
@@ -30,7 +30,7 @@ STAGEID=stage3-amd64-systemd
 # #281: portage version baked into the image below (single source of
 # truth; passed into the `buildah unshare` heredoc via the environment,
 # since the heredoc is quoted 'EOF' and sees no shell expansion).
-PORTAGE_PIN=3.0.83-r1
+PORTAGE_PIN=3.0.84-r1
 STAGETS=${DATESTART//-/}
 STAGETS=${STAGETS//:/}
 

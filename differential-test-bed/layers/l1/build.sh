@@ -8,7 +8,7 @@
 #
 # Env:
 #   PKGDIR                    (required) the binpkg output dir, a mount
-#   L1_PORTAGE_PIN=3.0.83-r1   the portage version portuale mirrors
+#   L1_PORTAGE_PIN=3.0.84-r1   the portage version portuale mirrors
 #   L1_JOBS=1                  MAKEOPTS -j / --jobs  (1 = deterministic)
 #   L1_SKIP_PORTAGE_UPGRADE=0
 #
@@ -17,7 +17,7 @@
 
 set -u
 ATOMLIST=${1:?atom list path}
-PIN=${L1_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L1_PORTAGE_PIN:-3.0.84-r1}
 JOBS=${L1_JOBS:-1}
 : "${PKGDIR:?PKGDIR must be set (a rw mount)}"
 

@@ -10,7 +10,7 @@
 #       /TEST/atomlists/l3-smoke.txt /TEST/logs/<run>/<pm>
 #
 # Env:
-#   L3_PORTAGE_PIN=3.0.83-r1
+#   L3_PORTAGE_PIN=3.0.84-r1
 #   L3_SKIP_PORTAGE_UPGRADE=0
 #   L3_BUILD_ARGS              effective build args: env wins when SET
 #                              (even to a value equal to the default),
@@ -30,7 +30,7 @@ set -u
 PM=${1:?portage|portuale}
 ATOMLIST=${2:?atom list}
 OUT=${3:?output prefix}
-PIN=${L3_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L3_PORTAGE_PIN:-3.0.84-r1}
 SKIP_UPGRADE=${L3_SKIP_PORTAGE_UPGRADE:-0}
 # #280: effective build args resolve below (after log() exists), as env
 # L3_BUILD_ARGS when SET (even to a value equal to the default) -> else
