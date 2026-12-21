@@ -48,6 +48,8 @@ mkdir -p differential-test-bed/{scripts,logs}
 gcc -O2 -Wall -o init ../init.c
 ret=$? ; if [[ ${ret} != 0 ]] ; then echo "compile init failed with err=${ret}" ; exit 3; fi
 
+# A 0-byte tarball is what a failed download leaves behind: never reuse it.
+[[ -s ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz ]] || rm -f ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz
 if [[ ! -e ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz ]] ; then
   # https://www.gentoo.org/downloads/amd64/#stages
   # Real autobuilds layout is <timestamp>/<stageid>-<timestamp>.tar.xz
@@ -55,7 +57,7 @@ if [[ ! -e ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz ]] ; then
   # check above and the tar -x below (both keyed on ${BASEDIR}/...) see
   # the same file wget actually produced.
   wget -O ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz https://distfiles.gentoo.org/releases/amd64/autobuilds/${STAGETS}/${STAGEID}-${STAGETS}.tar.xz
-  ret=$? ; if [[ ${ret} != 0 ]] ; then echo "download of stage3 failed with err=${ret}" ; exit 4; fi
+  ret=$? ; if [[ ${ret} != 0 ]] ; then rm -f ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz ; echo "download of stage3 failed with err=${ret}" ; exit 4; fi
 fi
 tar -xf ${BASEDIR}/${STAGEID}-${STAGETS}.tar.xz
 

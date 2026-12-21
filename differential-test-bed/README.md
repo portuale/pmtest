@@ -224,10 +224,14 @@ stale-file bug class. The snapshot's path list always includes the
 (copied to `<run>/<pm>.pre-contents/` before the merge), because a file
 one PM deletes and the other keeps is in neither post-merge `CONTENTS`.
 
+> **Image tip:** the image entrypoint is portuale's, so to ask the image for
+> Portage's version run `podman run --rm --entrypoint /usr/bin/emerge
+> localhost/test-portuale:latest --version`.
+
 > **Do not pass `L1_SKIP_PORTAGE_UPGRADE=1` for L1.** The image's base
 > portage (`3.0.81.3`) predates the VDB **consolidated `metadata` file**
 > (`_consolidate_to_metadata_file`, `vartree.py`), which portuale mirrors
-> because it targets `3.0.83` (the version the run upgrades to). Skip
+> because it targets `3.0.84-r1` (the version the image is pinned to). Skip
 > the upgrade and every merged package shows a spurious
 > `[VDB] …/metadata  present for portuale, absent for portage` finding —
 > a reference-version artefact, not a portuale bug. (L0 is `--pretend`

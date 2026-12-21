@@ -34,7 +34,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export LC_ALL=C.UTF-8 TZ=UTC
 umask 022
 
-# Portage pin: the control must be the 3.0.83 the oracles were captured on.
+# Portage pin: this layer's control stays on 3.0.83, the version its oracles
+# were captured on. It is deliberately not the 3.0.84-r1 pin of the L0/L2 beds.
 PIN=3.0.83
 cur=$("$PORTAGE_EMERGE" --version 2>/dev/null | sed -n 's/^Portage \([0-9.]*\).*/\1/p')
 if [ "$cur" != "$PIN" ]; then

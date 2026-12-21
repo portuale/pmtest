@@ -90,7 +90,7 @@ if [ "${L0_SKIP_PORTAGE_UPGRADE:-0}" != 1 ]; then
     log "upgrading portage $cur -> $PIN (ACCEPT_KEYWORDS=~amd64)"
     ACCEPT_KEYWORDS=~amd64 "$PORTAGE_EMERGE" -q "=sys-apps/portage-$PIN" >> "$OUTDIR/run.log" 2>&1 \
       && log "portage now $("$PORTAGE_EMERGE" --version 2>/dev/null | sed -n 's/^Portage \([0-9.]*\).*/\1/p')" \
-      || log "!!! portage upgrade FAILED -- comparison is against $cur, not $PIN"
+      || { log "!!! portage upgrade FAILED -- comparison would be against $cur, not $PIN"; exit 2; }
   fi
 fi
 "$PORTAGE_EMERGE" --version 2>/dev/null | head -1 >> "$OUTDIR/fingerprint.tsv"
