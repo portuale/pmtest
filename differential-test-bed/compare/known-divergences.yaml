@@ -186,8 +186,9 @@
     holders together. #734: the rows are listed one by one (the packages the co-upgrade adds and
     the 5.42.2 row Portage plans), no longer every row with "perl" in it. Portage 3.0.84's
     `_atom_has_any_of_alternative` tolerance lets the same co-upgrade start from every cell that
-    pulls a perl dependency, so the same named rows are accepted there; any row not listed above
-    stays unexplained. l0-health checks the plan keeps every dependency.
+    pulls a perl dependency, so the same named rows are accepted there (read from the 3.0.84
+    source, not measured: the bed runs 3.0.83-r1 and its frozen tree has no 3.0.84-r1); any row not
+    listed above stays unexplained. l0-health checks the plan keeps every dependency.
   owner: charter
 
 - id: l0-perl-co-upgrade-698-po4a
@@ -202,7 +203,7 @@
   reason: >
     The one holder of `dev-lang/perl:0/5.42=` whose name has no "perl" in it: it is rebuilt with
     the others by the co-upgrade (l0-perl-co-upgrade-698), including the cells where the Portage
-    3.0.84 `||` tolerance lets that co-upgrade start.
+    3.0.84 `||` tolerance would let that co-upgrade start (read from source, not measured here).
   owner: charter
 
 - id: l0-perl-co-upgrade-698-consequences
@@ -245,7 +246,8 @@
     Consequences of l0-perl-co-upgrade-698: the package total moves with the extra perl rows, the
     skipped-update block is absent because nothing is skipped any more, and the affected perl
     virtuals show their newer tree versions/flags. Portage 3.0.84's `_atom_has_any_of_alternative`
-    tolerance lets portuale take that co-upgrade path from more cells, where Portage 3.0.83 either
+    tolerance (read from source, not measured: see l0-perl-co-upgrade-698) lets portuale take that
+    co-upgrade path from more cells, where Portage 3.0.83 either
     skips the perl update or stops at a slot conflict; the error headers and shifted merge order
     are that same path. The order rows are judged by l0-health (property 2); every detail is named
     so an unrelated change still surfaces.
