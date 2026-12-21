@@ -299,6 +299,21 @@
     libclc:0.
   owner: charter
 
+- id: l0-systemd-utils-blocker-report-1100
+  layer: l0
+  categories: [error]
+  slugs: ["sys-apps_systemd-utils"]
+  match: "real-only message: !!! The following installed packages are masked:"
+  reason: >
+    Backlog #1100 (withdrawn after S0, bed l0-20261221T133519Z, Portage 3.0.84-r1). Both plans hold
+    the same single row systemd-utils-260.1-r1 and the same two soft blocks (sys-apps/systemd and
+    sys-apps/gentoo-systemd-integration), and both exit 1 with nothing merged. Portage adds the
+    "pulled in by" detail of the unsatisfied blocker and then the glibc installed-masked notice;
+    portuale prints the sentence, the docs link and the exit code only (a documented cut of the
+    per-parent detail). The end state is consistent (property 1); only the explanation is shorter
+    (property 5).
+  owner: charter
+
 - id: l0-pubgrub-736-virtual-not-merged
   layer: l0-pubgrub
   categories: [missing, totals]
