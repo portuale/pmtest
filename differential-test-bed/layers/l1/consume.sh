@@ -10,14 +10,14 @@
 #
 # Env:
 #   PKGDIR                     (required) the shared binpkg dir, ro mount
-#   L1_PORTAGE_PIN=3.0.83-r1
+#   L1_PORTAGE_PIN=3.0.84-r1
 #   L1_SKIP_PORTAGE_UPGRADE=0  (portage consumer only)
 
 set -u
 PM=${1:?portage|portuale}
 ATOMLIST=${2:?atom list}
 OUT=${3:?output prefix}
-PIN=${L1_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L1_PORTAGE_PIN:-3.0.84-r1}
 : "${PKGDIR:?PKGDIR must be set}"
 
 case $PM in

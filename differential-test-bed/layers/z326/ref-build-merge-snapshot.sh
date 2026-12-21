@@ -33,7 +33,7 @@
 set -u
 ATOMLIST=${1:?atom list path}
 OUT=${2:?output prefix}
-PIN=${L1_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L1_PORTAGE_PIN:-3.0.84-r1}
 JOBS=${Z326_JOBS:-1}
 : "${PKGDIR:?PKGDIR must be set (a rw mount)}"
 

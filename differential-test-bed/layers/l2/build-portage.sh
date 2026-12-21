@@ -8,7 +8,7 @@
 # Env:
 #   PKGDIR                     (required) binpkg output dir, rw mount
 #   DISTDIR                    (required) shared distfile cache, rw mount
-#   L2_PORTAGE_PIN=3.0.83-r1    portage version portuale mirrors
+#   L2_PORTAGE_PIN=3.0.84-r1    portage version portuale mirrors
 #   L2_JOBS=1                  MAKEOPTS -j / --jobs
 #   L2_SKIP_PORTAGE_UPGRADE=0
 #   L2_BINPKG_FORMAT=gpkg|xpak  (default gpkg; exported as BINPKG_FORMAT)
@@ -22,7 +22,7 @@
 #                 dependencies to be merged"). G0.1 revisited at S5.
 set -u
 ATOMLIST=${1:?atom list path}
-PIN=${L2_PORTAGE_PIN:-3.0.83-r1}
+PIN=${L2_PORTAGE_PIN:-3.0.84-r1}
 JOBS=${L2_JOBS:-1}
 : "${PKGDIR:?PKGDIR must be set (a rw mount)}"
 : "${DISTDIR:?DISTDIR must be set (a rw mount)}"
