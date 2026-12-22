@@ -42,6 +42,9 @@ def _emerge(emerge_binary, root, tmp_path, *args):
     env = dict(os.environ)
     env["PORTAGE_CONFIGROOT"] = str(FIXTURES_ROOT)
     env["ROOT"] = str(root)
+    # One root: left alone, the running root is the host `/`, and every build
+    # dependency would be planned there as well (#1110).
+    env["PORTAGE_RUNNING_ROOT"] = str(root)
     env["DISTDIR"] = str(FIXTURES_ROOT / "distfiles")
     env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmp")
     run = subprocess.run(

@@ -6566,7 +6566,10 @@ def test_two_root_bootstrap_chain_keeps_its_build_order(
     `momd2man` lost both edges and merged first, before `mogo`: a build
     dependency not yet installed (charter property 2). Only an edge that
     closes a cycle is cut now. Portage (3.0.83, bed `l0-fx-20261128T0210`)
-    plans `mounzip, mogoboot, mogo, momd2man, ...`, the single-root order."""
+    plans `mounzip, mogoboot, mogo, momd2man, ...`, the single-root order.
+
+    `moconmon` and `mocommon` are both `DEPEND` and `RDEPEND` of `mopodman`,
+    so each has a row per root, as in that capture (#1110)."""
     running = tmp_path / "running-root"
     (running / "var/db").mkdir(parents=True)
     shutil.copytree(
@@ -6587,6 +6590,8 @@ def test_two_root_bootstrap_chain_keeps_its_build_order(
         "mogo",
         "momd2man",
         "moconmon",
+        "moconmon",
+        "mocommon",
         "mocommon",
         "mopodman",
     ]
