@@ -6,7 +6,7 @@
 # storedir, a stage3 amd64 openrc seed (fetched on the host, gpg-verified,
 # cached), catalyst 4.2.0's arch/*.toml (test input only), a repository
 # snapshot and frozen copies of `portuale` and `sestante`; then for
-# stage1, stage2, stage3 in turn runs
+# stage1 and stage3 in turn (releng's path; stage2 on request) runs
 #     sestante catalyst -f stageN.spec --run --builder-dir <dir>
 #     sestante catalyst -f stageN.spec --finish
 # (each stage is the next one's seed), pulls tarballs, CONTENTS.gz, DIGESTS
@@ -30,7 +30,7 @@
 #   CELL_CATALYST_TARBALL  default /.gentoo/cache/distfiles/catalyst-4.2.0.tar.bz2
 #   CELL_PORTAGE_CONFDIR  releng's releases/portage/stages (default 3rdparty/gentoo/proj/releng/... of the portuale checkout)
 #   CELL_SCRATCH_GB    scratch disk size (default 80)
-#   CELL_STAGES        stages to run (default "1 2 3")
+#   CELL_STAGES        stages to run (default "1 3"; "1 2 3" also runs stage2 and its bootstrap.sh)
 #   CELL_PRESEED_BUILDS  a directory of earlier stageN-amd64-cell.tar.xz copied to the guest's builds/default (use with CELL_STAGES=3)
 #   CELL_SKIP_RUN      1: do not build; grade the stage tarballs that CELL_PRESEED_BUILDS holds
 #   CELL_STEP_TIMEOUT  seconds per guest step (default 28800)
@@ -156,7 +156,7 @@ CELL_SEED_BASE=${CELL_SEED_BASE:-https://distfiles.gentoo.org/releases/amd64/aut
 CELL_GPG_KEY=${CELL_GPG_KEY:-/usr/share/openpgp-keys/gentoo-release.asc}
 CELL_CATALYST_TARBALL=${CELL_CATALYST_TARBALL:-/.gentoo/cache/distfiles/catalyst-4.2.0.tar.bz2}
 CELL_SCRATCH_GB=${CELL_SCRATCH_GB:-80}
-CELL_STAGES=${CELL_STAGES:-1 2 3}
+CELL_STAGES=${CELL_STAGES:-1 3}
 CELL_STEP_TIMEOUT=${CELL_STEP_TIMEOUT:-28800}
 STORE=/mnt/store          # catalyst storedir inside the guest
 GUEST_BIN=/opt/cell-bin   # frozen builder copies inside the guest
@@ -225,6 +225,14 @@ if [ "${1:-}" = --fetch-seed ]; then
 fi
 
 # --- spec files -------------------------------------------------------------
+uses_stage2() {
+  case " $CELL_STAGES " in
+    *" 2 "*) return 0 ;;
+    *" 1 "*) return 1 ;;
+    *) [ -f "${CELL_PRESEED_BUILDS:-}/stage2-amd64-cell.tar.xz" ] ;;
+  esac
+}
+
 write_specs() {  # <dir> <treeish>
   local dir=$1 treeish=$2 prev
   mkdir -p "$dir"
@@ -242,6 +250,9 @@ version_stamp: cell
 portage_confdir: /root/confdir
 EOF
     prev=default/stage$n-amd64-cell
+    # stage3 takes stage1, as in releng, unless this run builds stage2 or
+    # reuses one an earlier run built
+    if [ "$n" = 2 ] && ! uses_stage2; then prev=default/stage1-amd64-cell; fi
   done
 }
 
@@ -506,7 +517,12 @@ ls -l $STORE/snapshots
     vm_push "$GUEST_IP" "$OUT/specs/." /root/specs
     # releng's stage config (profile/package.use.force/releng/alternatives picks
     # the app-alternatives defaults that stage1's `-*` USE would otherwise drop)
-    vm_push "$GUEST_IP" "$CELL_PORTAGE_CONFDIR/." /root/confdir
+    # releng forces no app-alternatives/ninja flag, so stage2's `-*` leaves its
+    # REQUIRED_USE unmet; add the line to a copy, never to the releng checkout
+    cp -a "$CELL_PORTAGE_CONFDIR" "$OUT/confdir"
+    echo "app-alternatives/ninja reference" \
+      > "$OUT/confdir/profile/package.use.force/releng/cell-ninja"
+    vm_push "$GUEST_IP" "$OUT/confdir/." /root/confdir
     for n in $CELL_STAGES; do
       [ "${CELL_SKIP_RUN:-0}" = 1 ] && continue
       step_ok "stage$n-run" "set -ux
