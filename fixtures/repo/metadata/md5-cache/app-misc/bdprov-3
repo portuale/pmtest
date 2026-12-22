@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=268 cut-b fixture: multi-slot provider, slot 1 (upgrade target, blocks old slot)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!app-misc/bdprov:0
+SLOT=1/2
+_md5_=8e9d22c09665ef5b08471cc556b56bf1

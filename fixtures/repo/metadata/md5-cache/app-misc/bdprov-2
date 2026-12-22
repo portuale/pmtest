@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=268 cut-b fixture: multi-slot provider, slot 1 (upgrade base)
+EAPI=8
+KEYWORDS=amd64
+SLOT=1/1
+_md5_=b909912ff592b4c033297399f5b62c51
