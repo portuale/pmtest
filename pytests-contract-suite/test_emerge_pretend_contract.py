@@ -6195,9 +6195,9 @@ def test_or_group_alternative_yields_to_the_next_when_backtracking_masks_it(
         "",
         f"dev-libs/orbttool:0{_for_root(fixture_env["ROOT"])}",
         "",
-        f"  (dev-libs/orbttool-2.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    =dev-libs/orbttool-1.0 required by (dev-libs/orbtblocked-1.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^                  ^^^",
+        "  dev-libs/orbttool-2.0 (ebuild)",
+        "    needs: =dev-libs/orbttool-1.0",
+        "    by:    dev-libs/orbtblocked-1.0 (ebuild, to be merged)",
         "",
     ]
     # Full Rust-vs-Python lockstep: the backtracking path and the
@@ -10466,9 +10466,9 @@ def test_autounmask_use_backtrack_world_bound_falls_back_to_the_older(
         "",
         f"dev-libs/abk0a:0{_for_root(root)}",
         "",
-        f"  (dev-libs/abk0a-3:0/0::testrepo, ebuild scheduled for merge to '{env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    <dev-libs/abk0a-3 required by (dev-libs/abk0b-1:0/0::__unknown__, installed in '{root}') USE=\"\"",
-        "    ^               ^",
+        "  dev-libs/abk0a-3 (ebuild)",
+        "    needs: <dev-libs/abk0a-3",
+        "    by:    dev-libs/abk0b-1 (installed)",
         "",
     ]
     assert rust.stderr == (
@@ -15957,9 +15957,9 @@ def test_upstream_blocker_pg0_all_orders_pin_x1_and_uninstall_y1(
         return [
             f"dev-libs/blk0x:0{_for_root(fixture_env["ROOT"])}",
             "",
-            f"  (dev-libs/blk0x-{skipped_version}:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-            f"    {atom} required by (dev-libs/{parent}-1:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-            "    ^               ^",
+            f"  dev-libs/blk0x-{skipped_version} (ebuild)",
+            f"    needs: {atom}",
+            f"    by:    dev-libs/{parent}-1 (ebuild, to be merged)",
             "",
         ]
 
@@ -15976,11 +15976,11 @@ def test_upstream_blocker_pg0_all_orders_pin_x1_and_uninstall_y1(
     warn_x3_bc = [
         f"dev-libs/blk0x:0{_for_root(fixture_env["ROOT"])}",
         "",
-        f"  (dev-libs/blk0x-3:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    <dev-libs/blk0x-2 required by (dev-libs/blk0b-1:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^               ^",
-        f"    <dev-libs/blk0x-3 required by (dev-libs/blk0c-1:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^               ^",
+        "  dev-libs/blk0x-3 (ebuild)",
+        "    needs: <dev-libs/blk0x-2",
+        "    by:    dev-libs/blk0b-1 (ebuild, to be merged)",
+        "    needs: <dev-libs/blk0x-3",
+        "    by:    dev-libs/blk0c-1 (ebuild, to be merged)",
         "",
     ]
     cases = [
@@ -17354,9 +17354,9 @@ def test_unsolvable_slot_conflict_resolved_by_masking_a_puller_version(
         "",
         f"dev-libs/bttarget:0{_for_root(fixture_env["ROOT"])}",
         "",
-        f"  (dev-libs/bttarget-2.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    <dev-libs/bttarget-2.0 required by (dev-libs/btpin-1.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^                  ^^^",
+        "  dev-libs/bttarget-2.0 (ebuild)",
+        "    needs: <dev-libs/bttarget-2.0",
+        "    by:    dev-libs/btpin-1.0 (ebuild, to be merged)",
         "",
         "",
         "!!! The following update(s) have been skipped due to unsatisfied dependencies",
@@ -25230,9 +25230,9 @@ def test_oracle_backtrack_masks_are_discarded_with_their_reason(
         "",
         f"dev-libs/btra:0{_for_root(root)}",
         "",
-        f"  (dev-libs/btra-2:0/0::testrepo, ebuild scheduled for merge to '{root}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    <dev-libs/btra-2 required by (dev-libs/btrd-1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "    ^              ^",
+        "  dev-libs/btra-2 (ebuild)",
+        "    needs: <dev-libs/btra-2",
+        "    by:    dev-libs/btrd-1 (installed)",
         "",
         "",
         "!!! The following update(s) have been skipped due to unsatisfied dependencies",
@@ -25489,15 +25489,15 @@ def test_tree_mg2top_nests_backtrack_parents_under_the_earliest_puller(
         "",
         f"dev-libs/mgxc:0{_for_root(fixture_env["ROOT"])}",
         "",
-        f"  (dev-libs/mgxc-2:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    =dev-libs/mgxc-1 required by (dev-libs/mgxa-1:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^              ^",
+        "  dev-libs/mgxc-2 (ebuild)",
+        "    needs: =dev-libs/mgxc-1",
+        "    by:    dev-libs/mgxa-1 (ebuild, to be merged)",
         "",
         f"dev-libs/mgfc:0{_for_root(fixture_env["ROOT"])}",
         "",
-        f"  (dev-libs/mgfc-3.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    =dev-libs/mgfc-1 required by (dev-libs/mgfa-1:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-        "    ^              ^",
+        "  dev-libs/mgfc-3.0 (ebuild)",
+        "    needs: =dev-libs/mgfc-1",
+        "    by:    dev-libs/mgfa-1 (ebuild, to be merged)",
         "",
         "",
         "!!! The following update(s) have been skipped due to unsatisfied dependencies",
@@ -27293,8 +27293,8 @@ def test_oracle_prune_rebuilds_conflict_missed_updates(
     ]
     assert "WARNING: One or more updates/rebuilds have been skipped" in rust.stdout
     assert "dev-libs/slotconflicttarget:0" in rust.stdout
-    assert "dev-libs/slotconflicttarget-2.0:0/0::testrepo" in rust.stdout
-    assert "<dev-libs/slotconflicttarget-2.0 required by" in rust.stdout
+    assert "  dev-libs/slotconflicttarget-2.0 (ebuild)" in rust.stdout
+    assert "    needs: <dev-libs/slotconflicttarget-2.0\n" in rust.stdout
     # Conflict-source-only lock: no mask-half tail anywhere.
     assert "triggered by backtracking" not in rust.stdout
     assert (
@@ -27397,10 +27397,12 @@ def test_oracle_270_bt0_provider_update_is_atomic(
     assert "dev-libs/slotconflicttarget:0" in result.stdout
     assert "app-misc/pprov:0" in result.stdout
     assert (
-        f"(app-misc/pprov-2:0/2::testrepo, ebuild scheduled for merge to '{root}')"
+        "  app-misc/pprov-2:0/2 (ebuild)\n" in result.stdout
+    )
+    assert (
+        "    needs: >=app-misc/pprov-1:0/1=\n    by:    app-misc/pcons-1 (installed)\n"
         in result.stdout
     )
-    assert ">=app-misc/pprov-1:0/1= required by (app-misc/pcons-1:0/0::testrepo, " in result.stdout
     assert "triggered by backtracking" not in result.stdout
 
 
@@ -27413,7 +27415,7 @@ def test_oracle_270_bt0_warning_block_shape(emerge_binary, fixture_env, tmp_path
     `_conflict_missed_update` dict in insertion order,
     `depgraph.py:1529-1565`), then `app-misc/pprov:0`, whose parent
     `pcons-1` is the installed node (`installed in '<root>'`: no merge
-    entry replaces it), and whose `^` marker line covers only the
+    entry replaces it), and whose block has no `^` marker line; under colour it marks only the
     mismatching `:0/1=` span -- Portage's `format_unmatched_atom` marks the
     operator and version only when the missed package fails the version
     part (`output.py:925-929`; `pprov-2` satisfies `>=pprov-1`)."""
@@ -27431,19 +27433,12 @@ def test_oracle_270_bt0_warning_block_shape(emerge_binary, fixture_env, tmp_path
     result = _run([str(emerge_binary)], _270_BT0_ARGS, _b1_env(fixture_env, root))
     assert result.returncode == 0
     lines = result.stdout.splitlines()
-    assert (
-        f"(app-misc/pcons-1:0/0::testrepo, installed in '{root}')" in result.stdout
-    )
     assert result.stdout.index("dev-libs/slotconflicttarget:0") < result.stdout.index(
         "app-misc/pprov:0"
     )
-    req = next(
-        i
-        for i, ln in enumerate(lines)
-        if ln.startswith("    >=app-misc/pprov-1:0/1= required by")
-    )
-    assert lines[req + 1] == "    " + " " * 18 + "^" * 5
-
+    req = lines.index("    needs: >=app-misc/pprov-1:0/1=")
+    assert lines[req + 1] == "    by:    app-misc/pcons-1 (installed)"
+    assert not any("^" in ln for ln in lines[req - 2 :])
 
 def test_oracle_270_bt0_provider_not_requested_is_already_atomic(
     emerge_binary, fixture_env, tmp_path
@@ -29981,9 +29976,9 @@ def test_oracle_90_reversed_two_targets_withhold_with_a_skip_notice(
             "",
             f"dev-libs/slotconflicttarget:0{_for_root(fixture_env["ROOT"])}",
             "",
-            f"  (dev-libs/slotconflicttarget-2.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-            f"    <dev-libs/slotconflicttarget-2.0 required by (dev-libs/slotconflictoldconsumer-1.0:0/0::testrepo, ebuild scheduled for merge to '{fixture_env['ROOT']}') USE=\"\" ELIBC=\"glibc\"",
-            "    ^                            ^^^",
+            "  dev-libs/slotconflicttarget-2.0 (ebuild)",
+            "    needs: <dev-libs/slotconflicttarget-2.0",
+            "    by:    dev-libs/slotconflictoldconsumer-1.0 (ebuild, to be merged)",
             "",
         ], (extra, result.stdout)
 
@@ -30045,11 +30040,11 @@ def test_oracle_210_slot_change_reinstall_withheld_with_a_skip_notice(
         "",
         f"dev-libs/reinstslottarget:0{_for_root(root)}",
         "",
-        f"  (dev-libs/reinstslottarget-1.0:0/2::testrepo, ebuild scheduled for merge to '{env["ROOT"]}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    dev-libs/reinstslottarget:0/1 required by (dev-libs/reinstslotconsumer-1.0:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "                             ^^^^",
-        f"    dev-libs/reinstslottarget:0/1= required by (dev-libs/reinstslotbound-1.0:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "                             ^^^^^",
+        "  dev-libs/reinstslottarget-1.0:0/2 (ebuild)",
+        "    needs: dev-libs/reinstslottarget:0/1",
+        "    by:    dev-libs/reinstslotconsumer-1.0 (installed)",
+        "    needs: dev-libs/reinstslottarget:0/1=",
+        "    by:    dev-libs/reinstslotbound-1.0 (installed)",
         "",
     ], (extra_args, result.stdout)
     assert result.stderr == "", (extra_args, result.stderr)
@@ -35457,10 +35452,10 @@ def test_f484_old_build_warns_the_skipped_binary_update_like_portage(
     built-vs-built `BUILD_TIME` comparison, so
     `depgraph.py::_get_missed_updates` flags it). Portuale renders
     missed-update notices on stdout after the merge rows (the `akk0a`
-    precedent), `to '<root>'` without Portage's trailing slash, no
-    `for <root>/` suffix kept on the header line (#593), `ELIBC="glibc"` on the binary line as
-    on every portuale conflict-selected line, and its usual blank-line
-    layout instead of Portage's `^^^^^` marker. The pre-fix portuale
+    precedent), no `for <root>/` suffix kept on the header line (#593), and
+    under the header only the missed package with the USE flag at fault,
+    the atom (`needs:`) and its owner (`by:`): no `^^^^^` marker line, which
+    a wrapping terminal breaks. The pre-fix portuale
     printed no warning at all (it merged the binary with `[binary R]`)."""
     env = _f484_old_build_root(fixture_env, fixtures_root, tmp_path)
     root = env["ROOT"]
@@ -35474,9 +35469,9 @@ def test_f484_old_build_warns_the_skipped_binary_update_like_portage(
         "",
         f"app-misc/f484-mime:0{_for_root(root)}",
         "",
-        f"  (app-misc/f484-mime-1.0-1:0/0::testrepo, binary scheduled for merge to '{root}') USE=\"-nginx\" ELIBC=\"glibc\" conflicts with",
-        f"    app-misc/f484-mime[nginx] required by (www-servers/f484-ng-2.0:0/0::testrepo, ebuild scheduled for merge to '{root}') USE=\"\" ELIBC=\"glibc\"",
-        "    " + " " * 19 + "^^^^^ ",  # Portage marks the violated [nginx] token (format_unmatched_atom)
+        '  app-misc/f484-mime-1.0-1 (binary) USE="-nginx"',
+        "    needs: app-misc/f484-mime[nginx]",
+        "    by:    www-servers/f484-ng-2.0 (ebuild, to be merged)",
         "",
     ]
     assert result.stderr == ""
@@ -37694,11 +37689,11 @@ def test_skip_block_keeps_the_built_atom_and_drops_non_selected_or_branches(
         "",
         f"dev-libs/p569prov:0{_for_root(root)}",
         "",
-        f"  (dev-libs/p569prov-5.44:0/5.44::testrepo, ebuild scheduled for merge to '{root}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    dev-libs/p569prov:0/5.42= required by (dev-libs/p569virt-1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "    " + " " * 17 + "^" * 8,
-        f"    =dev-libs/p569prov-5.42* required by (dev-libs/p569virt-1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "    ^                  ^^^^^",
+        "  dev-libs/p569prov-5.44:0/5.44 (ebuild)",
+        "    needs: dev-libs/p569prov:0/5.42=",
+        "    by:    dev-libs/p569virt-1 (installed)",
+        "    needs: =dev-libs/p569prov-5.42*",
+        "    by:    dev-libs/p569virt-1 (installed)",
         "",
         "",
         "!!! The following update(s) have been skipped due to unsatisfied dependencies",
@@ -38047,8 +38042,8 @@ def test_580_t3_vdb_matching_arm_keeps_its_pin(emerge_binary, fixture_env):
     rows = [ln for ln in got.stdout.splitlines() if ln.startswith("[ebuild")]
     assert rows == [f"[ebuild  N     ] dev-libs/p589cpull-1 to {root}"], got.stdout
     assert (
-        "=dev-libs/p589cprov-5.42* required by (dev-libs/p589cvirt-1:0/0::testrepo, "
-        f"installed in '{root}')"
+        "    needs: =dev-libs/p589cprov-5.42*\n"
+        "    by:    dev-libs/p589cvirt-1 (installed)\n"
     ) in got.stdout, got.stdout
 
 
@@ -38547,9 +38542,9 @@ def test_650_skipped_transient_holder_holds_the_installed_binding(
         "",
         f"dev-libs/p650prov:0 for {root}/",
         "",
-        f"  (dev-libs/p650prov-5.44.0:0/5.44::testrepo, ebuild scheduled for merge to '{root}') USE=\"-minimal\" ELIBC=\"glibc\" conflicts with",
-        f"    dev-libs/p650prov:0/5.42 required by (dev-perl/p650holder-1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "                     ^^^^^^^",
+        "  dev-libs/p650prov-5.44.0:0/5.44 (ebuild)",
+        "    needs: dev-libs/p650prov:0/5.42",
+        "    by:    dev-perl/p650holder-1 (installed)",
         "",
     ], got.stdout
 
@@ -38677,13 +38672,13 @@ def test_651_chained_holder_skips_the_transient_and_holds_the_installed_binding(
         "",
         f"dev-libs/p651prov:0 for {root}/",
         "",
-        f"  (dev-libs/p651prov-5.44.0:0/5.44::testrepo, ebuild scheduled for merge to '{root}') USE=\"-minimal\" ELIBC=\"glibc\" conflicts with",
-        f"    dev-libs/p651prov:0/5.42 required by (dev-perl/p651holder-1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "                     ^^^^^^^",
-        f"    =dev-libs/p651prov-5.42* required by (virtual/p651enc-3.210.0-r2:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "    ^                  ^^^^^",
-        f"    =dev-libs/p651prov-5.42* required by (virtual/p651th-3.500.0-r1:0/0::testrepo, installed in '{root}') USE=\"\"",
-        "    ^                  ^^^^^",
+        "  dev-libs/p651prov-5.44.0:0/5.44 (ebuild)",
+        "    needs: dev-libs/p651prov:0/5.42",
+        "    by:    dev-perl/p651holder-1 (installed)",
+        "    needs: =dev-libs/p651prov-5.42*",
+        "    by:    virtual/p651enc-3.210.0-r2 (installed)",
+        "    needs: =dev-libs/p651prov-5.42*",
+        "    by:    virtual/p651th-3.500.0-r1 (installed)",
         "",
     ], got.stdout
 
@@ -38763,7 +38758,7 @@ def test_652_nform_consumer_holds_the_virtual_no_subname(
     ), got.stdout
     assert f"dev-libs/p651prov:0 for {root}/" in got.stdout
     assert (
-        f"  (dev-libs/p651prov-5.44.0:0/5.44::testrepo, ebuild scheduled for merge to '{root}') USE=\"-minimal\" ELIBC=\"glibc\" conflicts with"
+        "  dev-libs/p651prov-5.44.0:0/5.44 (ebuild)"
         in got.stdout
     ), got.stdout
 
@@ -39591,15 +39586,15 @@ def test_skipped_update_block_names_every_installed_consumer(
         "",
         f"dev-libs/p569prov:0{_for_root(env['ROOT'])}",
         "",
-        f"  (dev-libs/p569prov-5.44:0/5.44::testrepo, ebuild scheduled for merge to '{env['ROOT']}') USE=\"\" ELIBC=\"glibc\" conflicts with",
-        f"    =dev-libs/p569prov-5.42* required by (dev-libs/p573virt-1:0/0::testrepo, installed in '{env['ROOT']}') USE=\"\"",
-        "    ^                  ^^^^^",
-        f"    dev-libs/p569prov:0/5.42= required by (dev-libs/p573virt-1:0/0::testrepo, installed in '{env['ROOT']}') USE=\"\"",
-        "                     ^^^^^^^^",
-        f"    =dev-libs/p569prov-5.42* required by (dev-libs/p573world-1:0/0::testrepo, installed in '{env['ROOT']}') USE=\"\"",
-        "    ^                  ^^^^^",
-        f"    dev-libs/p569prov:0/5.42= required by (dev-libs/p573world-1:0/0::testrepo, installed in '{env['ROOT']}') USE=\"\"",
-        "                     ^^^^^^^^",
+        "  dev-libs/p569prov-5.44:0/5.44 (ebuild)",
+        "    needs: =dev-libs/p569prov-5.42*",
+        "    by:    dev-libs/p573virt-1 (installed)",
+        "    needs: dev-libs/p569prov:0/5.42=",
+        "    by:    dev-libs/p573virt-1 (installed)",
+        "    needs: =dev-libs/p569prov-5.42*",
+        "    by:    dev-libs/p573world-1 (installed)",
+        "    needs: dev-libs/p569prov:0/5.42=",
+        "    by:    dev-libs/p573world-1 (installed)",
         "",
     ]
     assert "p573real" not in ok.stdout, (
@@ -39660,8 +39655,8 @@ def test_603_unwalked_consumer_atom_matching_nothing_installed_does_not_pin(
     w603 = [ln for ln in _b1_merges(got.stdout) if "w603" in ln]
     assert w603 == [r.format(root=root) for r in rows], got.stdout
     skip_row = (
-        "<dev-libs/w603lib-2 required by (app-misc/w603cons-1:0/0::testrepo, "
-        f"installed in '{root}')"
+        "    needs: <dev-libs/w603lib-2\n"
+        "    by:    app-misc/w603cons-1 (installed)\n"
     )
     assert (skip_row in got.stdout) is skipped, got.stdout
     assert ("WARNING: One or more updates/rebuilds have been skipped" in got.stdout) is skipped
@@ -39782,8 +39777,8 @@ def test_602_slot_conflict_while_backtracking_enters_complete_mode(
     assert _b1_merges(got.stdout) == [r.format(root=root) for r in rows], got.stdout
     assert (_602_REBUILD.format(root=root) in got.stdout) is rebuild, got.stdout
     skip_row = (
-        "    <dev-libs/w602s-2 required by (app-misc/w602a-1:0/0::testrepo, "
-        f"ebuild scheduled for merge to '{root}')"
+        "    needs: <dev-libs/w602s-2\n"
+        "    by:    app-misc/w602a-1 (ebuild, to be merged)\n"
     )
     assert (skip_row in got.stdout) is ("dev-libs/w602s" in args), got.stdout
 
@@ -40081,10 +40076,10 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
     ], got.stdout
     for vv in ("p590vva", "p590vvb"):
         line = (
-            f"    =dev-libs/p590vprov-5.42* required by (virtual/{vv}-1:0/0::testrepo, "
-            f"installed in '{root}') USE=\"\""
+            "    needs: =dev-libs/p590vprov-5.42*\n"
+            f"    by:    virtual/{vv}-1 (installed)\n"
         )
-        assert line in got.stdout.splitlines(), (line, got.stdout)
+        assert line in got.stdout, (line, got.stdout)
 
     got = _run(
         [str(emerge_binary)],
@@ -40131,10 +40126,10 @@ def test_676_installed_consumer_reached_only_through_a_merge_bound_package(
     ], got.stdout
     for vv in ("p590vva", "p590vvb"):
         line = (
-            f"    =dev-libs/p590vprov-5.42* required by (virtual/{vv}-1:0/0::testrepo, "
-            f"installed in '{root}') USE=\"\""
+            "    needs: =dev-libs/p590vprov-5.42*\n"
+            f"    by:    virtual/{vv}-1 (installed)\n"
         )
-        assert line in got.stdout.splitlines(), (line, got.stdout)
+        assert line in got.stdout, (line, got.stdout)
 
 
 @pytest.mark.parametrize("solver", ["portage", "pubgrub"])
@@ -40161,11 +40156,8 @@ def test_700_empty_world_still_protects_an_installed_consumer(
         return
     assert _b1_merges(got.stdout) == [new_row], got.stdout
     assert "skipped due to a dependency conflict" in got.stdout, got.stdout
-    line = (
-        f"    =dev-libs/p590vprov-5.42* required by (virtual/p590vvb-1:0/0::testrepo, "
-        f"installed in '{root}') USE=\"\""
-    )
-    assert line in got.stdout.splitlines(), (line, got.stdout)
+    line = "    needs: =dev-libs/p590vprov-5.42*\n    by:    virtual/p590vvb-1 (installed)\n"
+    assert line in got.stdout, (line, got.stdout)
 
 
 def test_625b_walk_chosen_or_branch_owns_the_merge_order_edge(

@@ -13,12 +13,10 @@ shapes observed in
 different USE displays) and `l0-fx-20260924T211811Z/` (real-only block
 followed by the `!!!` abbreviated tail).
 
-Pinned behaviour: presence on one side only, and a different skipped
-package list, are findings; the explanation text (USE/USE_EXPAND
-displays, `^` markers, `to '<root>'` suffixes) is compared only when
-both sides print the block; staged-root paths normalise to a
-placeholder; portuale's one-block-per-parent grouping merges back to
-Portage's one-block-per-slot shape.
+Pinned behaviour: presence on one side only, a different skipped
+package list and a different parent or atom are findings. The text is
+not compared: portuale prints a missed line and `needs:` / `by:` pairs,
+Portage its own `conflicts with` block.
 
 Run: python3 differential-test-bed/compare/test-skipped-updates.py   (exit 0 = all good)
 """
@@ -58,9 +56,9 @@ PTL_R25 = MERGE + """WARNING: One or more updates/rebuilds have been skipped due
 
 dev-libs/r25lib:0
 
-  (dev-libs/r25lib-2.0:0/2::testrepo, ebuild scheduled for merge) USE="" conflicts with
-    <dev-libs/r25lib-2.0:= required by (dev-libs/r25consumer-1.0:0/0::testrepo, installed) USE=""
-    ^                ^^^
+  dev-libs/r25lib-2.0 (ebuild)
+    needs: <dev-libs/r25lib-2.0:=
+    by:    dev-libs/r25consumer-1.0 (installed)
 
 """
 
@@ -78,21 +76,21 @@ dev-libs/blk0x:0
 
 """
 
-# Portuale's blk0 shape: same skipped packages, one block per parent,
-# bare USE displays, no root suffixes.
+# Portuale's blk0 shape: same skipped package and parents, split into one
+# block per parent.
 PTL_BLK0 = MERGE + """WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:
 
 dev-libs/blk0x:0
 
-  (dev-libs/blk0x-3:0/0::testrepo, ebuild scheduled for merge) USE="" conflicts with
-    <dev-libs/blk0x-2 required by (dev-libs/blk0b-1:0/0::testrepo, ebuild scheduled for merge) USE=""
-    ^               ^
+  dev-libs/blk0x-3 (ebuild)
+    needs: <dev-libs/blk0x-2
+    by:    dev-libs/blk0b-1 (ebuild, to be merged)
 
 dev-libs/blk0x:0
 
-  (dev-libs/blk0x-3:0/0::testrepo, ebuild scheduled for merge) USE="" conflicts with
-    <dev-libs/blk0x-3 required by (dev-libs/blk0c-1:0/0::testrepo, ebuild scheduled for merge) USE=""
-    ^               ^
+  dev-libs/blk0x-3 (ebuild)
+    needs: <dev-libs/blk0x-3
+    by:    dev-libs/blk0c-1 (ebuild, to be merged)
 
 """
 
@@ -146,16 +144,15 @@ def main() -> int:
           len(s) == 1 and "skipped package list differs" in s[0]["detail"]
           and "dev-libs/blk0x:0" in s[0]["detail"], repr(pr.findings))
 
-    # 5. same packages, different explanation (the live blk0 divergence:
-    # USE_EXPAND displays + `to '<root>'` suffixes vs bare USE)
+    # 5. the two layouts of the same facts compare clean: USE displays,
+    # markers and root suffixes are not compared
     pr = run_case(PORTAGE_BLK0, PTL_BLK0)
-    s = skipped(pr.findings)
-    check("same packages: no package-list finding",
-          not [f for f in s if "package list differs" in f["detail"]
-               or "present for" in f["detail"]], repr(pr.findings))
-    check("same packages: explanation finding cites both sides",
-          len(s) == 1 and "explanation differs" in s[0]["detail"]
-          and "real-only" in s[0]["detail"] and "portuale-only" in s[0]["detail"],
+    check("same facts in both layouts: no findings", pr.findings == [], repr(pr.findings))
+
+    pr = run_case(PORTAGE_BLK0, PTL_BLK0.replace("needs: <dev-libs/blk0x-3", "needs: <dev-libs/blk0x-4"))
+    check("a different atom in portuale's layout is a finding",
+          len(skipped(pr.findings)) == 1
+          and "skipped package list differs" in skipped(pr.findings)[0]["detail"],
           repr(pr.findings))
 
     # 6. staged-root paths normalise away (same block, different roots)
@@ -163,31 +160,13 @@ def main() -> int:
     pr = run_case(PORTAGE_BLK0, alt)
     check("staged-root path is volatile, not signal", pr.findings == [], repr(pr.findings))
 
-    # 7. grouping merges: portuale's split blocks vs Portage's grouped
-    # block with otherwise identical text compare clean
-    grouped = PTL_BLK0.replace(
-        '\ndev-libs/blk0x:0\n\n  (dev-libs/blk0x-3:0/0::testrepo, ebuild scheduled for merge) USE="" conflicts with\n'
-        '    <dev-libs/blk0x-3 required by (dev-libs/blk0c-1:0/0::testrepo, ebuild scheduled for merge) USE=""\n'
-        '    ^               ^\n',
-        '    <dev-libs/blk0x-3 required by (dev-libs/blk0c-1:0/0::testrepo, ebuild scheduled for merge) USE=""\n'
-        '    ^               ^\n')
-    pr = run_case(grouped, PTL_BLK0)
-    s = skipped(pr.findings)
-    check("regrouping is not a package-list finding",
-          not [f for f in s if "package list differs" in f["detail"]
-               or "present for" in f["detail"]], repr(pr.findings))
-    check("regrouping still reports the duplicated with-line as explanation",
-          len(s) == 1 and "explanation differs" in s[0]["detail"]
-          and "conflicts with" in s[0]["detail"], repr(pr.findings))
-
     # 8. the `!!!` abbreviated tail still flows to error findings and
     # its bare `cat/pkg:slot` lines do not become phantom groups
     tail = ("!!! The following update(s) have been skipped due to unsatisfied dependencies\n"
             "!!! triggered by backtracking:\n\ndev-libs/mgxb:0\ndev-libs/mgfb:0\n")
     pr = run_case(PORTAGE_BLK0 + "\n" + tail, PTL_BLK0)
     s = skipped(pr.findings)
-    check("tail does not corrupt the skipped parse",
-          len(s) == 1 and "explanation differs" in s[0]["detail"], repr(pr.findings))
+    check("tail does not corrupt the skipped parse", s == [], repr(pr.findings))
     check("tail !!! lines still surface as error findings",
           len([f for f in pr.findings if f["category"] == "error"]) == 2,
           repr(pr.findings))
@@ -228,13 +207,7 @@ def main() -> int:
     check("a ` for <root>` header still opens a group keyed on the slot atom",
           list(groups) == ["dev-libs/reinstslottarget:0"], repr(groups))
 
-    # 12. backlog #230 fix round 1: a merge parent with Portage's
-    # `to '<root>'` suffix equals portuale's bare one. USE content is
-    # identical on both sides here (post-#220 both render
-    # `USE="" ELIBC="glibc"` on the parents); the live blk0 cells keep
-    # an explanation finding only through the missed line's
-    # running-root `ABI_X86` group, which is deliberately NOT
-    # normalised.
+    # 12. a merge parent with Portage's `to '<root>'` suffix equals a bare one
     portage_to_suffix = MERGE + (
         "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:\n"
         "\n"
@@ -250,14 +223,6 @@ def main() -> int:
     pr = run_case(portage_to_suffix, ptl_bare)
     check("merge-parent `to '<root>'` suffix is not an explanation finding",
           pr.findings == [], repr(pr.findings))
-    # ... but USE content still is: restoring a USE delta on the same
-    # pair must fire again (no USE normalisation).
-    pr = run_case(portage_to_suffix.replace('USE="" ELIBC="glibc" conflicts',
-                                        'USE="" ABI_X86="(64)" conflicts'),
-                  ptl_bare)
-    s = skipped(pr.findings)
-    check("missed-line USE content still reports an explanation finding",
-          len(s) == 1 and "explanation differs" in s[0]["detail"], repr(pr.findings))
 
     print("ALL OK" if FAILED == 0 else "FAILURES")
     return 0 if FAILED == 0 else 1

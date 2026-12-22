@@ -173,48 +173,19 @@ SKIPPED_HEADER = (
 )
 
 
-def _norm_skipped_detail(s: str) -> str:
-    """Normalise volatile bits out of a skipped-block detail line.
-
-    Portage appends the target root to scheduled-for-merge consumers
-    (`merge to '<ROOT>'`) and to group headers (`for <ROOT>`); the
-    staged path varies per run dir, so only its presence is signal --
-    the path itself becomes a placeholder (same treatment as
-    `<builddir>` for error lines).
-
-    Backlog #230 fix round 1: portuale's bare merge-parent rendering
-    is a deliberate cut (the #206 tmp-ROOT rule, same as the
-    slot-collision notice) -- Portage appends `to '<ROOT>'` for merge
-    parents whenever `ROOT != "/"` (`Package.__str__`,
-    `3rdparty/portage/lib/_emerge/Package.py:599-602`), so the suffix
-    is stripped on both sides (portuale never emits it) and a
-    suffixed Portage parent equals a bare portuale one. This covers any
-    target-rooted detail line, including a `to`-suffixed missed line;
-    installed `in '<root>'` lines are NOT stripped (portuale renders
-    those with the real path). USE content is deliberately NOT
-    normalised here.
-    """
-    s = re.sub(r"/var/tmp/portage/\S+", "<builddir>", s)
-    s = re.sub(r"'[^']*'", "'<root>'", s)
-    s = re.sub(r"\s+to\s+'<root>'", "", s)
-    return re.sub(r"\s+", " ", s).strip()
+# Portage prints one line per missed package and per parent; portuale a
+# missed line and a `needs:` / `by:` pair per parent. Both reduce to the
+# same keys: which packages were skipped, and which parent asks for what.
+_PORTAGE_MISSED = re.compile(r"\((\S+?):\S+, (ebuild|binary) scheduled for merge\b.*conflicts with$")
+_PORTAGE_PARENT = re.compile(r"(\S+) required by \((\S+?):\S+, (installed|ebuild|binary)\b")
+_PTL_MISSED = re.compile(r"([^\s:]+/[^\s:]+)(?::\S+)? \((ebuild|binary)\)(?: \S+=\".*)?$")
+_PTL_PARENT = re.compile(r"by:\s+(\S+) \((installed|ebuild|binary)\b")
 
 
-def _skipped_row_key(s: str) -> str:
-    """Package-identity key of a skipped-block detail line.
-
-    Strips the `KEY="..."` USE/USE_EXPAND displays (Portage's
-    `pkg_use_display` renders USE plus ABI_X86/ELIBC/... expansions,
-    portuale's `render_pkg_use_display` only USE) and the normalised
-    root suffixes -- those belong to the explanation text, compared
-    separately. What remains is which packages were skipped and which
-    atoms block them.
-    """
-    s = KV.sub("", s)
-    s = re.sub(r"\s+to\s+'<root>'", "", s)
-    # Portage's installed parents carry ` in '<root>'` (`Package.__str__`)
-    s = re.sub(r"\s+in\s+'<root>'", "", s)
-    return re.sub(r"\s+", " ", s).strip()
+def _missed_key(line: str) -> str | None:
+    """`cpv (ebuild|binary)` for either side's missed-package line."""
+    m = _PORTAGE_MISSED.match(line) or _PTL_MISSED.match(line)
+    return f"{m[1]} ({m[2]})" if m else None
 
 
 def _is_skipped_group_header(s: str) -> bool:
@@ -240,7 +211,7 @@ def _parse_skipped_block(lines: list[str], i: int) -> tuple[dict, int]:
     `lines[i]` is the header line. Returns (groups, next_i) where
     groups maps header slot-atom -> {"with": sorted deduped missed-
     version keys, "rows": sorted conflict-atom identity keys,
-    "expl": sorted normalised detail lines} (duplicate headers, as
+    } (duplicate headers, as
     portuale emits one block per rejecting parent while Portage groups
     parents under one header, merge back together -- the per-group
     `conflicts with` line is a per-header attribute, not a per-row
@@ -265,40 +236,36 @@ def _parse_skipped_block(lines: list[str], i: int) -> tuple[dict, int]:
         if i >= n:
             break
         with_line = strip_ansi(lines[i]).rstrip()
-        if not with_line[:1].isspace() or not with_line.strip().endswith("conflicts with"):
+        missed = _missed_key(with_line.strip())
+        if not with_line[:1].isspace() or missed is None:
             # malformed group: drop the header, resume normal parsing here
             break
-        g = groups.setdefault(header, {"with": [], "rows": [], "expl": []})
-        g["expl"].append(_norm_skipped_detail(with_line))
-        g["with"].append(_skipped_row_key(_norm_skipped_detail(with_line)))
+        g = groups.setdefault(header, {"with": [], "rows": []})
+        g["with"].append(missed)
         i += 1
-        while True:
-            while i < n and not strip_ansi(lines[i]).strip():
-                i += 1
-            if i >= n:
-                break
-            atom_line = strip_ansi(lines[i]).rstrip()
-            if not atom_line[:1].isspace():
+        atom = None
+        while i < n:
+            line = strip_ansi(lines[i]).rstrip()
+            if line and not line[:1].isspace():
                 break  # next group header or next section
-            g["expl"].append(_norm_skipped_detail(atom_line))
-            g["rows"].append(_skipped_row_key(_norm_skipped_detail(atom_line)))
             i += 1
-            # The `^` marker line mirrors Portage's operator/version spans
-            # (`format_unmatched_atom`, `resolver/output.py:892`); an
-            # empty/all-space marker rstrips to a blank line, which the
-            # skip above already tolerates -- but a present marker is
-            # explanation text, so consume exactly one line when it
-            # looks like one rather than letting it masquerade as the
-            # next atom row.
-            if i < n and re.fullmatch(r"\s*(\^.*)?", strip_ansi(lines[i]).rstrip()):
-                marker = strip_ansi(lines[i]).rstrip()
-                if marker.strip():
-                    g["expl"].append(_norm_skipped_detail(marker))
-                i += 1
+            text = line.strip()
+            # Blank lines, Portage's `^` markers, portuale's unmerge hint.
+            if not text or text.startswith(("^", "To let it move:")):
+                continue
+            if text.startswith("needs: "):
+                atom = text.removeprefix("needs: ")
+            elif text == "by:    (command line)":
+                g["rows"].append(f"{atom} | argument")
+            elif m := _PTL_PARENT.match(text):
+                g["rows"].append(f"{atom} | {m[1]} | {m[2]}")
+            elif m := _PORTAGE_PARENT.match(text):
+                g["rows"].append(f"{m[1]} | {m[2]} | {m[3]}")
+            else:
+                g["rows"].append(f"{text} | argument")
     for g in groups.values():
         g["with"] = sorted(set(g["with"]))
         g["rows"].sort()
-        g["expl"].sort()
     return groups, i
 
 
@@ -374,13 +341,11 @@ def parse(path: Path) -> tuple[list[Pkg], list[str], int | None, set[str], bool,
             # block merges into the first rather than replacing it)
             new_groups, i = _parse_skipped_block(raw_lines, i)
             for h, g in new_groups.items():
-                old = skipped.setdefault(h, {"with": [], "rows": [], "expl": []})
+                old = skipped.setdefault(h, {"with": [], "rows": []})
                 old["with"].extend(g["with"])
                 old["rows"].extend(g["rows"])
-                old["expl"].extend(g["expl"])
                 old["with"] = sorted(set(old["with"]))
                 old["rows"].sort()
-                old["expl"].sort()
             continue
         stripped = line.strip()
         if stripped.startswith("The following USE changes are necessary"):
@@ -445,9 +410,8 @@ def compare(slug: str, kind: str, rrc: int, prc: int, rp: Path, pp: Path,
     # `GraphResult::skipped_updates` rendering print this after the
     # merge list with rc 0. Like advice it is compared on every path
     # (even when exit codes differ): presence on one side only, and a
-    # different skipped package list, are findings; the explanation
-    # text (USE displays, `^` markers, root suffixes) is compared only
-    # when both sides print the block.
+    # different skipped package list, are findings. The text is not
+    # compared: the two sides lay the block out differently.
     add_skipped_findings(pr, rskip, pskip)
 
     # -- autounmask merge-list truncation --------------------------------
@@ -633,26 +597,6 @@ def add_skipped_findings(pr: Probe, rskip: dict, pskip: dict) -> None:
             if p_only:
                 bits.append("portuale-only: " + "; ".join(p_only))
             add(f"{h}: skipped package list differs: {' | '.join(bits)}")
-        elif rskip[h]["expl"] != pskip[h]["expl"]:
-            # Same packages, different explanation text (USE/USE_EXPAND
-            # displays, `^` markers -- merge-parent `to '<root>'`
-            # suffixes normalise away in `_norm_skipped_detail`, backlog
-            # #230 fix round 1). Cap the
-            # quoted lines so one noisy block cannot flood the report.
-            bits = []
-            r_only = _only_in(rskip[h]["expl"], pskip[h]["expl"])
-            p_only = _only_in(pskip[h]["expl"], rskip[h]["expl"])
-            if r_only:
-                shown = "; ".join(r_only[:3])
-                if len(r_only) > 3:
-                    shown += f"; (+{len(r_only) - 3} more)"
-                bits.append(f"real-only ({len(r_only)}): {shown}")
-            if p_only:
-                shown = "; ".join(p_only[:3])
-                if len(p_only) > 3:
-                    shown += f"; (+{len(p_only) - 3} more)"
-                bits.append(f"portuale-only ({len(p_only)}): {shown}")
-            add(f"{h}: skipped-update explanation differs: {' | '.join(bits)}")
 
 
 # --------------------------------------------------------------------------

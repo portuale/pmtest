@@ -502,7 +502,7 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
         assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
     else:
-        assert "=dev-libs/p569prov-5.42* required by (dev-libs/p573virt-1" in run.stdout, run.stdout
+        assert "needs: =dev-libs/p569prov-5.42*\n    by:    dev-libs/p573virt-1 " in run.stdout, run.stdout
         assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
 
 
@@ -649,7 +649,7 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
         assert "No visible version of dev-libs/p573virt accepts dev-libs/p569prov-5.44." in run.stdout, run.stdout
         assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
     else:
-        assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
+        assert "needs: =dev-libs/p569prov-5.42*\n" in run.stdout, run.stdout
 
 
 _SOLVERS_823 = _SOLVERS_766
@@ -673,7 +673,7 @@ def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary,
     if solver:
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
     else:
-        assert "=dev-libs/p569prov-5.42* required by" in run.stdout, run.stdout
+        assert "needs: =dev-libs/p569prov-5.42*\n" in run.stdout, run.stdout
 
 
 def _rows_826(stdout):
@@ -1389,10 +1389,12 @@ def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(e
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "To let it move: emerge --unmerge dev-libs/p573virt\n" in run.stdout, run.stdout
     assert "--unmerge dev-libs/p569virt" not in run.stdout, run.stdout
-    rows = [l.strip() for l in run.stdout.splitlines() if " required by (" in l]
-    assert any(l.startswith("dev-libs/p569prov:0/5.42= required by (dev-libs/p569virt-1") for l in rows), rows
-    arm_rows = [l for l in rows if l.startswith("=dev-libs/p569prov-5.42*")]
-    assert len(arm_rows) == 1 and "(dev-libs/p573virt-1" in arm_rows[0], rows
+    lines = run.stdout.splitlines()
+    rows = [(a.removeprefix("    needs: "), b.removeprefix("    by:    "))
+            for a, b in zip(lines, lines[1:]) if a.startswith("    needs: ")]
+    assert any(a == "dev-libs/p569prov:0/5.42=" and b.startswith("dev-libs/p569virt-1 ") for a, b in rows), rows
+    arm_rows = [b for a, b in rows if a == "=dev-libs/p569prov-5.42*"]
+    assert len(arm_rows) == 1 and arm_rows[0].startswith("dev-libs/p573virt-1 "), rows
     built = _built_838(run)
     assert "dev-libs/p569pull-1" in built and not any(p.startswith(("dev-libs/p569prov", "dev-libs/p569core")) for p in built), built
 
