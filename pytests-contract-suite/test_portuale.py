@@ -4230,6 +4230,35 @@ def test_emerge_source_merge_writes_only_the_vdb_aux_files_with_values(
     )
 
 
+def test_emerge_source_merge_of_a_sub_slot_equal_to_the_slot_has_no_slot_notice(
+    emerge_binary, tmp_path
+):
+    """`SLOT="0/0"` (`net-libs/nghttp3`): no `Expected SLOT` notice.
+
+    Portage `vartree.py` `treewalk` compares `build-info/SLOT` with
+    `settings["SLOT"]`, and both are the ebuild's own string, `0/0`.
+    """
+    root = tmp_path / "root"
+    shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+    env = dict(os.environ)
+    env["PORTAGE_CONFIGROOT"] = FIXTURES_ROOT
+    env["ROOT"] = str(root)
+    env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+    env["PORTAGE_TMPDIR"] = str(tmp_path / "portage-tmpdir")
+
+    result = subprocess.run(
+        [str(emerge_binary), "=dev-libs/oldslotprov-1.0"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Expected SLOT" not in result.stdout + result.stderr
+    vdb = root / "var/db/pkg/dev-libs/oldslotprov-1.0"
+    assert (vdb / "SLOT").read_text() == "0/0\n"
+
+
 def test_emerge_atom_docompress_compresses_docs_and_repairs_symlinks(
     emerge_binary, tmp_path
 ):
