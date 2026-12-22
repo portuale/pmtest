@@ -7,6 +7,7 @@ is now refused up front: exit non-zero, nothing merged, the message names the
 package and the way out. The scenario is #1075's, over the local transport.
 """
 
+import shutil
 import subprocess
 
 from test_1073_uninstall_rows_are_executed import (
@@ -32,6 +33,8 @@ def test_server_vdb_placement_refuses_a_plan_with_an_uninstall_row(
         f"={CATEGORY}/p1073qt-2",
     )
     assert rc == 0, out
+    # The server-side vdb is what the plan is resolved against.
+    shutil.copytree(root / "var/db/pkg", tmp_path / "svdb", symlinks=True)
     run = subprocess.run(
         [
             str(mrg_binary), "--getbinpkgonly", "--update", "--deep",
