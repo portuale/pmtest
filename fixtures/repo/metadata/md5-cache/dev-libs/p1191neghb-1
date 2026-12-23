@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DEPEND=dev-libs/p1191neg
+DESCRIPTION=fixture package: needs p1191neg, closing its cycle (#1191)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p1191neg
+SLOT=0
+_md5_=4327fe6e5046a6a9ef81114ad07acaca

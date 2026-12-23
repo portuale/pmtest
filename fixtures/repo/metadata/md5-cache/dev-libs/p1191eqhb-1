@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DEPEND=dev-libs/p1191eq
+DESCRIPTION=fixture package: needs p1191eq, closing its cycle (#1191)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p1191eq
+SLOT=0
+_md5_=d84b4cd7c85fa2757e0fc819864d318a

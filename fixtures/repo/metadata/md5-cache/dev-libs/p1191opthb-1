@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DEPEND=dev-libs/p1191opt
+DESCRIPTION=fixture package: needs p1191opt, closing its cycle (#1191)
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p1191opt
+SLOT=0
+_md5_=6acd8e8b71ca9dac00543a31d66843bc

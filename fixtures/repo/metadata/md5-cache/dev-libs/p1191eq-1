@@ -1,0 +1,9 @@
+DEFINED_PHASES=install
+DEPEND=hb? ( dev-libs/p1191eqhb ) dev-libs/p1191tls[hb=]
+DESCRIPTION=fixture package: --cycle-break shape where turning hb off changes a USE dependency (#1191)
+EAPI=8
+IUSE=+hb
+KEYWORDS=amd64
+RDEPEND=hb? ( dev-libs/p1191eqhb ) dev-libs/p1191tls[hb=]
+SLOT=0
+_md5_=47077f1570a019445371ce8da2d529e0

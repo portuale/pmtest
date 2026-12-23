@@ -1,0 +1,7 @@
+DEFINED_PHASES=install
+DESCRIPTION=fixture package: the library of the --cycle-break shapes (#1191)
+EAPI=8
+IUSE=+hb
+KEYWORDS=amd64
+SLOT=0
+_md5_=034eae15b4c47044c9cb742d9c4bd52c
