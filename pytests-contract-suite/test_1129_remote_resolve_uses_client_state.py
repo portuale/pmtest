@@ -6,6 +6,7 @@ the difference. Here the two trees are separate; the oracle is the planned
 row and the untouched server tree. Charter property 3.
 """
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -179,3 +180,69 @@ def test_the_news_read_state_is_the_clients(mrg_binary, fixture_env, tmp_path):
     second = _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, client, PKG)
     assert "news items need reading" not in second, second
     assert _snapshot(server) == before
+
+
+def test_rows_name_the_clients_root(mrg_binary, fixture_env, tmp_path):
+    """A client root other than `/` is named on the merge row, never the
+    server's temporary copy of it (charter property 3: the plan says where
+    it installs)."""
+    cfg, server, client = _trees(tmp_path)
+    out = _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, client,
+               "--pretend", PKG)
+    rows = [ln for ln in out.splitlines() if ln.startswith("[binary") and PKG in ln]
+    assert len(rows) == 1, out
+    assert f" to {client}/" in rows[0], out
+    assert "portuale-remote-root" not in out, out
+
+
+def test_remote_binpkg_reads_the_clients_profile_env(
+    mrg_binary, fixture_env, tmp_path
+):
+    """`--remote-binpkg` takes `INSTALL_MASK` from the client's
+    `profile.env`, not the server's (charter property 3)."""
+    cfg, server, client = _trees(tmp_path)
+    binpkg = str(Path(FIXTURES_ROOT) / "pkgdir/dev-libs/binpkgrmpkg-1.0.tbz2")
+
+    def payload(root):
+        # The fixture's hooks log there.
+        (root / "var/lib").mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(tmp_path / "work", ignore_errors=True)
+        _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, root,
+             "--remote-binpkg", binpkg)
+        return sorted(p.name for p in (root / "usr").rglob("*") if p.is_file())
+
+    _write(server / "etc/profile.env", "export INSTALL_MASK='/usr'\n")
+    plain = tmp_path / "plain"
+    (plain / "var/db/pkg").mkdir(parents=True)
+    assert payload(plain), "the server's mask reached the client"
+    _write(client / "etc/profile.env", "export INSTALL_MASK='/usr'\n")
+    assert payload(client) == []
+
+
+def test_a_preserved_library_gone_from_the_client_rebuilds_nothing(
+    mrg_binary, fixture_env, tmp_path
+):
+    """A registry entry whose library the client no longer has is pruned
+    before `@preserved-rebuild`, as on a local run."""
+    cfg, server, client = _trees(tmp_path)
+    _install(client, needed="EM_X86_64;/usr/bin/user;;;libkept.so.1")
+    _write(
+        client / "var/lib/portage/preserved_libs_registry",
+        '{"dev-libs/gone:0": ["dev-libs/gone-1", "1", ["/usr/lib/libkept.so.1"]]}',
+    )
+    out = _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, client,
+               "--pretend", "@preserved-rebuild")
+    assert not any(ln.startswith("[binary") for ln in out.splitlines()), out
+
+
+def test_remote_edb_holds_the_binhost_index_cache(
+    mrg_binary, fixture_env, tmp_path
+):
+    """`--remote-edb=server:<dir>` is where the server keeps the binhost
+    indexes of this run, not its own `ROOT`."""
+    cfg, server, client = _trees(tmp_path)
+    edb = tmp_path / "edb"
+    _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, client,
+         "--remote-edb", f"server:{edb}", "--pretend", PKG)
+    assert list(edb.rglob("Packages")), sorted(tmp_path.rglob("Packages"))
+    assert not list((server / "var").rglob("Packages"))
