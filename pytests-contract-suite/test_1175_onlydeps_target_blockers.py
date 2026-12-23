@@ -172,7 +172,7 @@ def test_a_merged_package_keeps_its_blockers(emerge_binary, tmp_path, case):
 
 def test_an_installed_target_still_blocks(emerge_binary, tmp_path):
     """The installed target stays, so what it blocks cannot be merged beside
-    it. `--verbose`: the run fails on a blocker only when it prints its list."""
+    it."""
     ebuilds = [
         ("app", "1", {"RDEPEND": "!c/p1175lib"}),
         ("app", "2", {"RDEPEND": "c/p1175lib"}),
