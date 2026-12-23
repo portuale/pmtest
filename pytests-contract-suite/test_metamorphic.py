@@ -44,7 +44,7 @@ from conftest import (
     fixtures_copytree_ignore,
     seed_updates_record,
 )
-from test_emerge_pretend_contract import CASES
+from test_emerge_pretend_contract import CASES, case_env
 
 REPO_NAMES = ("repo", "overlay", "independentoverlay", "layoutmasteroverlay", "repnamerepo",
               "thickmanifest")
@@ -189,7 +189,7 @@ def _run(emerge: Path, root: Path, args: list[str]) -> subprocess.CompletedProce
     env["PORTAGE_RUNNING_ROOT"] = str(root)
     env["DISTDIR"] = str(root / "distfiles")
     return subprocess.run([str(emerge), *args], capture_output=True, text=True,
-                          env=env, check=False)
+                          env=case_env(args, env), check=False)
 
 
 _PRISTINE: dict[tuple[str, ...], subprocess.CompletedProcess] = {}

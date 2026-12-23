@@ -49,6 +49,7 @@ from conftest import (
     fixtures_copytree_ignore,
     repos_pin_text,
     seed_updates_record,
+    with_other_running_root,
     write_repo_categories,
 )
 from pretend_preamble import strip_pretend_preamble, strip_zero_size_suffix
@@ -3627,13 +3628,25 @@ def _assert_slot_collision_block(stdout, slot_atom, instances, backtrack_hint=Tr
     assert hint == backtrack_hint
 
 
+# Their `!!` blocker against the installed `samepkg` is satisfied by a removal.
+_REMOVES_FOR_A_STRONG_BLOCKER = {"blockerpkg", "blockerorderpkg"}
+
+
+def case_env(args, env):
+    """The environment a CASES row runs in."""
+    # By package name: the metamorphic suite renames categories.
+    if _REMOVES_FOR_A_STRONG_BLOCKER & {a.rsplit("/", 1)[-1] for a in args}:
+        return with_other_running_root(env)
+    return env
+
+
 @pytest.mark.parametrize(
     "description,args,expected_exit", CASES, ids=[d for d, _, _ in CASES]
 )
 def test_pretend_case_exit_code(
     description, args, expected_exit, emerge_binary, fixture_env
 ):
-    rust_result = _run([str(emerge_binary)], args, fixture_env)
+    rust_result = _run([str(emerge_binary)], args, case_env(args, fixture_env))
 
     assert rust_result.returncode == expected_exit, (
         f"{description}: rust exit {rust_result.returncode} != expected {expected_exit}\n"
@@ -15089,6 +15102,7 @@ def test_strong_blocker_matches_an_installed_package(emerge_binary, fixture_env)
     capture (B0 u1, oracle_b4) differs on purpose: it unmerges `samepkg` only and
     leaves them unmet.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/blockerpkg"], fixture_env)
     assert result.returncode == 0
     # plain --pretend (verbosity 2) shows no Total:/Conflict: line. #72 B4
@@ -16017,8 +16031,9 @@ def test_upstream_blocker_pg1_buildpkgonly_gate(emerge_binary, fixture_env):
     from the Portage `ResolverPlayground`, not the source literal).
 
     Under `--buildpkgonly` Portage evaluates only DEPEND/BDEPEND blockers:
-    a hard `!!` there aborts (`success=False`, mergelist `[A-1, !!X]`
-    with Portage's two `!!!` lines, rc 1), a soft `!` there is silently
+    a hard `!!` there aborts (`success=False`, mergelist `[A-1, !!X]`,
+    rc 1; on the running root no removal is planned and the error is the
+    blocker one, #1183), a soft `!` there is silently
     satisfied with X untouched (bare `[C-1]`/`[D-1]`), and
     RDEPEND/PDEPEND blockers are not evaluated at all (bare `[E-1]`/
     `[F-1]`). Fixed by #143 (the `--buildpkgonly` blocker gate:
@@ -16028,19 +16043,15 @@ def test_upstream_blocker_pg1_buildpkgonly_gate(emerge_binary, fixture_env):
     (`l0-fx-20260922T101821Z`: Portage rc 1 + two `!!!` lines vs bare).
     """
     env = dict(fixture_env)
-    abort_err = (
-        "\n!!! --buildpkgonly requires all dependencies to be merged.\n"
-        "!!! Cannot merge requested packages. Merge deps and try again.\n\n"
-    )
     for pkg in ("dev-libs/blk1a", "dev-libs/blk1b"):
         run = _run([str(emerge_binary)], ["--pretend", "--buildpkgonly", pkg], env)
         assert run.returncode == 1
         assert strip_pretend_preamble(run.stdout).splitlines() == [
             f"[ebuild  N     ] {pkg}-1 to {fixture_env['ROOT']}",
-            f'[uninstall     ] dev-libs/blk1x-1 to {fixture_env["ROOT"]}',
-            f'[blocks b      ] dev-libs/blk1x ("dev-libs/blk1x" is hard blocking {pkg}-1)',
+            f'[blocks B      ] dev-libs/blk1x ("dev-libs/blk1x" is hard blocking {pkg}-1)',
         ]
-        assert run.stderr == abort_err
+        assert "installed at the same time on the same system." in run.stderr
+        assert "--buildpkgonly requires" not in run.stderr
     for pkg in ("dev-libs/blk1c", "dev-libs/blk1d", "dev-libs/blk1e", "dev-libs/blk1f"):
         run = _run([str(emerge_binary)], ["--pretend", "--buildpkgonly", pkg], env)
         assert run.returncode == 0
@@ -16094,6 +16105,7 @@ def test_blocker_lines_print_after_every_package_line_not_inline(
     capture (B0 u3, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
     leaves them unmet.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/blockerorderpkg"], fixture_env)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
@@ -16122,6 +16134,7 @@ def test_blocker_line_is_coloured_under_color_y(emerge_binary, fixture_env):
     capture (B0 u5c, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
     leaves them unmet.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run(
         [str(emerge_binary)], ["--pretend", "--color=y", "-v", "dev-libs/blockerpkg"], fixture_env
     )
@@ -16166,6 +16179,7 @@ def test_oracle_b4_uninstall_row_counters_and_quiet_shape(emerge_binary, fixture
     capture (B0 u2/u5b) differs on purpose: it unmerges `samepkg` only and
     leaves them unmet.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run([str(emerge_binary)], ["--pretend", "-v", "dev-libs/blockerpkg"], fixture_env)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
@@ -16223,6 +16237,7 @@ def test_oracle_b4_satisfied_blocker_prints_after_the_uninstall_row(
     capture (B0 u6, Portage 3.0.82.2) differs on purpose: it unmerges `samepkg` only and
     leaves them unmet.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run(
         [str(emerge_binary)],
         ["--pretend", "dev-libs/blockerpkg", "dev-libs/graphblockerparent"],
@@ -17892,6 +17907,7 @@ def test_pv_totals_summary_line(emerge_binary, fixture_env):
     consistent): the five installed `samepkg` consumers outside the world
     are unmerged in the same run (see `_SAMEPKG_CONSUMERS`); Portage's
     capture differs on purpose."""
+    fixture_env = with_other_running_root(fixture_env)
     # Plain `-p` (no -v): no Total line at all.
     plain = _run([str(emerge_binary)], ["--pretend", "dev-libs/newpkg"], fixture_env)
     assert "Total:" not in plain.stdout
@@ -28718,6 +28734,7 @@ def test_oracle_87_rdepend_disjunctive_wait_is_default_bed_covered(
     `differential-test-bed/atomlists/l0-fixture-oracle.txt`, and this pin
     (not the host list) is its contract coverage.
     """
+    fixture_env = with_other_running_root(fixture_env)
     result = _run(
         [str(emerge_binary)],
         ["--pretend", "=dev-libs/rdisjtarget-2.0"],

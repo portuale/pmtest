@@ -29,6 +29,7 @@ from conftest import (
     fixtures_copytree_ignore,
     repos_pin_text,
     seed_updates_record,
+    with_other_running_root,
     write_repo_categories,
 )
 
@@ -394,6 +395,8 @@ def test_solver_backends_report_matched_blockers(emerge_binary, fixture_env):
         " is soft blocking dev-libs/weakblockerpkg-1.0)" in pubgrub_graph.stdout
     )
 
+    # The `!!` removal is only allowed off the running root (#1183).
+    fixture_env = with_other_running_root(fixture_env)
     for solver in ("portage", "pubgrub"):
         result = subprocess.run(
             [str(emerge_binary), "--pretend", f"--solver={solver}", "dev-libs/blockerpkg"],

@@ -26,7 +26,7 @@ import pytest
 
 import output_invariants as inv
 from conftest import FIXTURES_ROOT, configroot_updates_dirs, seed_updates_record
-from test_emerge_pretend_contract import CASES
+from test_emerge_pretend_contract import CASES, case_env
 
 REPO_ROOTS = [FIXTURES_ROOT / r for r in
               ("repo", "overlay", "independentoverlay", "layoutmasteroverlay")]
@@ -91,7 +91,7 @@ def _report(results: list[tuple[str, list[str] | None]]) -> None:
 def test_contract_cases_satisfy_output_invariants(emerge_binary, fixture_env):
     def one(case):
         description, args, _ = case
-        return description, _check(emerge_binary, args, fixture_env)
+        return description, _check(emerge_binary, args, case_env(args, fixture_env))
 
     with ThreadPoolExecutor(WORKERS) as pool:
         _report(list(pool.map(one, CASES)))
@@ -141,7 +141,8 @@ def test_repeated_runs_are_byte_identical(emerge_binary, fixture_env):
 
     def one(item):
         args, rc = item
-        runs = [_run(emerge_binary, args, fixture_env) for _ in range(3)]
+        env = case_env(args, fixture_env)
+        runs = [_run(emerge_binary, args, env) for _ in range(3)]
         problem = _same_and_sane(runs, rc)
         return " ".join(args), None if problem is None else [
             "output differs between identical runs" if problem == "differs" else problem]
@@ -162,7 +163,8 @@ def test_output_is_identical_under_shuffled_directory_order(emerge_binary, fixtu
     def one(item):
         args, rc = item
         runs = [
-            _run(emerge_binary, args, {**fixture_env, "PORTUALE_SHUFFLE_DIRS": seed})
+            _run(emerge_binary, args,
+                 {**case_env(args, fixture_env), "PORTUALE_SHUFFLE_DIRS": seed})
             for seed in seeds
         ]
         problem = _same_and_sane(runs, rc)
@@ -207,7 +209,8 @@ def test_repos_conf_section_order_does_not_change_output(emerge_binary, fixture_
 
     def one(item):
         args, rc = item
-        runs = [_run(emerge_binary, args, fixture_env), _run(emerge_binary, args, env)]
+        runs = [_run(emerge_binary, args, case_env(args, fixture_env)),
+                _run(emerge_binary, args, case_env(args, env))]
         # Backlog #462: the unmask block names the masking file by absolute
         # configroot path (`# <configroot>/etc/portage/package.mask:`), so
         # the copy's path is normalized before comparing -- section order,

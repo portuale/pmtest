@@ -894,6 +894,14 @@ def fixture_env() -> dict[str, str]:
     return env
 
 
+def with_other_running_root(env: dict[str, str]) -> dict[str, str]:
+    """`env` with the running root spelled so portuale does not take it for
+    `ROOT`, though it is the same tree. Only on a root that is not the running
+    one does a `!!` blocker get the removal that satisfies it (#1183)."""
+    root = Path(env["ROOT"])
+    return {**env, "PORTAGE_RUNNING_ROOT": f"{root}/../{root.name}"}
+
+
 def write_repo_categories(repo: Path) -> Path:
     """Write `profiles/categories` for an ad-hoc test repo: the sorted
     union of its ebuild-bearing category dirs (backlog #571: Portage
