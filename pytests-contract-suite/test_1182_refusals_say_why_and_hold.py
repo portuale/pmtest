@@ -1,11 +1,9 @@
-"""Backlog #1182: two refusals that stayed silent or could be switched off.
+"""Backlog #1182: refusals that say why and hold.
 
 `--json` returned 1 and said nothing about why when the blocker was declared
 by an installed package: that blocker has no merge row to sit on.
 
-`PORTUALE_ABORT_PATH=0`, a portuale-only switch that shows the old full list of
-an aborted resolve, also let a real run go on: `--jobs` installed a package
-without its dependency and returned 0. The switch only changes a preview now.
+An aborted resolve stops every run that acts, whatever the options.
 
 Temporary roots and a generated repository. The oracle is the exit status, the
 JSON document and the installed database.
@@ -80,11 +78,10 @@ RUNS = {
 
 @pytest.mark.parametrize("flags", RUNS)
 @pytest.mark.parametrize("case", ABORTED)
-def test_the_old_list_switch_does_not_let_a_run_go_on(
+def test_an_aborted_resolve_does_not_let_a_run_go_on(
     emerge_binary, tmp_path, case, flags
 ):
     root, env = _setup(emerge_binary, tmp_path, ABORTED[case], [])
-    env = dict(env, PORTUALE_ABORT_PATH="0")
     before = _state(root)
     rc, out = _emerge(emerge_binary, env, *RUNS[flags], APP)
     assert rc == 1, out
@@ -93,21 +90,11 @@ def test_the_old_list_switch_does_not_let_a_run_go_on(
     assert "p1176nothere" in out or "p1176lib-2" in out, out
 
 
-def test_the_old_list_switch_does_not_let_a_build_go_on(emerge_binary, tmp_path):
+def test_an_aborted_resolve_does_not_let_a_build_go_on(emerge_binary, tmp_path):
     """`--buildpkgonly` leaves runtime deps alone, so the dep is build-time."""
     ebuilds = [("app", "1", {"DEPEND": "c/p1176nothere"})]
     _, env = _setup(emerge_binary, tmp_path, ebuilds, [])
-    env = dict(env, PORTUALE_ABORT_PATH="0")
     rc, out = _emerge(emerge_binary, env, "--buildpkgonly", APP)
     assert rc == 1, out
     assert not list((tmp_path / "pkgdir").rglob("*.tbz2")), out
     assert "p1176nothere" in out, out
-
-
-@pytest.mark.parametrize("case", ABORTED)
-def test_the_old_list_switch_still_changes_a_preview(emerge_binary, tmp_path, case):
-    _, env = _setup(emerge_binary, tmp_path, ABORTED[case], [])
-    env = dict(env, PORTUALE_ABORT_PATH="0")
-    rc, out = _emerge(emerge_binary, env, "--pretend", APP)
-    assert rc == 0, out
-    assert "[ebuild" in out, out

@@ -5080,71 +5080,6 @@ def test_abort_path_json_complete_resolve_carries_null_aborted(
     }
 
 
-@pytest.mark.parametrize(
-    "atom",
-    [
-        "dev-libs/abort-au-plain",
-        "dev-libs/aucasctop",
-        "dev-libs/diamond",
-        "dev-libs/newpkg",
-    ],
-)
-def test_abort_path_gate_is_behaviour_neutral(
-    atom, emerge_binary, fixture_env
-):
-    """Merge-order-unchanged guard (plan invariant): `PORTUALE_ABORT_PATH=0`
-    (legacy fallback) and the default (gate on) are byte-identical on both
-    implementations for everything without an abort outcome -- autounmask
-    changes without an abort, a diamond, and a plain new install. Abort
-    atoms render the partial list with the gate on and the full legacy
-    list with it off, so they live in the abort tests above and
-    test_abort_path_gate_off_restores_legacy_exit_code below, not here."""
-    args = ["--pretend", atom]
-    off_env = dict(fixture_env, PORTUALE_ABORT_PATH="0")
-    rust_on = _run([str(emerge_binary)], args, fixture_env)
-    rust_off = _run([str(emerge_binary)], args, off_env)
-    assert (rust_off.stdout, rust_off.stderr, rust_off.returncode) == (
-        rust_on.stdout,
-        rust_on.stderr,
-        rust_on.returncode,
-    )
-
-
-@pytest.mark.parametrize(
-    "atom",
-    [
-        "dev-libs/abort-masked-mid",
-        "dev-libs/abort-masked-last",
-        "dev-libs/abort-unsat-mid",
-        "dev-libs/abort-unsat-last",
-        "dev-libs/maskneedpkg",
-    ],
-)
-def test_abort_path_gate_off_restores_legacy_exit_code(
-    atom, emerge_binary, fixture_env
-):
-    """Slice 3+4: the abort outcome is produced for a masked-only or
-    unsatisfiable dependency of a merge-bound package, so with the gate on
-    (default) the resolve exits 1 with the list suppressed (Slice 4 --
-    empty stdout) like Portage (`actions.py:460-462`); with
-    `PORTUALE_ABORT_PATH=0` the legacy "report, don't enforce" full list
-    and exit 0 stay. The stderr error content is byte-identical either
-    way -- only the list presence and the exit
-    code depend on the gate."""
-    args = ["--pretend", atom]
-    off_env = dict(fixture_env, PORTUALE_ABORT_PATH="0")
-    rust_on = _run([str(emerge_binary)], args, fixture_env)
-    rust_off = _run([str(emerge_binary)], args, off_env)
-    assert rust_on.returncode == 1
-    assert rust_off.returncode == 0
-    # #135 (c) (O7): the Slice-4 suppression is reversed -- gate-ON
-    # prints Portage's merge-list preamble before the abort block, not
-    # empty stdout. Gate-OFF keeps the legacy full list.
-    _assert_abort_preamble(rust_on.stdout)
-    assert _merge_lines(rust_off.stdout) != []
-    assert rust_on.stderr == rust_off.stderr
-
-
 def test_autounmask_only_resolve_prints_no_terminated_early_notice(
     emerge_binary, fixture_env
 ):
@@ -12587,16 +12522,15 @@ def test_pkgdir_scan_reads_a_multi_instance_xpak_from_the_cat_pn_subdir(
     assert rust.returncode == 1, (rust.stdout, rust.stderr)
     # The multi-instance file was read (its embedded RDEPEND names the
     # dep below); the unresolvable dep then aborts the resolve (exit 1,
-    # no merge list since Slice 4 -- the `-3` build-id rendering is
-    # pinned on the legacy gate instead, where the list still shows).
+    # no merge list since Slice 4).
     _assert_abort_preamble(rust.stdout)
     assert 'there are no binary packages to satisfy "dev-libs/samepkg' in rust.stderr
-    off_env = dict(env, PORTUALE_ABORT_PATH="0")
-    legacy = _run([str(emerge_binary)], args, off_env)
+    # `--nodeps` leaves the dependency alone, so the row is listed.
+    listed = _run([str(emerge_binary)], [*args, "--nodeps"], env)
     # Portage `output.py::_append_build_id`: the `-3` from the filename.
-    assert legacy.stdout.splitlines()[0].startswith(
+    assert listed.stdout.splitlines()[0].startswith(
         "[binary  N     ] dev-libs/packagepkg-1.0-3 "
-    ), legacy.stdout
+    ), listed.stdout
 
 
 def test_pkgdir_scan_skips_portage_invalid_class(
@@ -23187,7 +23121,7 @@ def test_json_without_verbose_omits_use_flags(emerge_binary, fixture_env):
     assert "use_flags" not in useflagpkg
 
 
-def test_json_source_reflects_ebuild_vs_binary_and_is_omitted_for_no_visible_candidate(
+def test_json_source_reflects_ebuild_vs_binary(
     emerge_binary, fixture_env
 ):
     """"source" mirrors the plain-text loop's own bracket word ("ebuild"/
@@ -23195,12 +23129,7 @@ def test_json_source_reflects_ebuild_vs_binary_and_is_omitted_for_no_visible_can
     not a hardcoded constant -- entry_to_json used to emit a literal
     "ebuild" regardless of entry.source, a real bug left over from
     before binary-package support (--usepkg/--usepkgonly) existed at
-    all, only caught once a binary candidate could actually resolve.
-    "source" is omitted entirely for a dependency-level
-    no_visible_candidate (nothing was resolved at all) -- pinned via the
-    legacy gate, since the abort path (Slice 4) suppresses the whole
-    list for a merge-bound miss and its `--json` entries array is empty
-    (see test_abort_path_json_carries_partial_list_and_aborted_reason)."""
+    all, only caught once a binary candidate could actually resolve."""
     result = _run(
         [str(emerge_binary)],
         ["--pretend", "--json", "--usepkg", "dev-libs/newpkg", "dev-libs/binaryonlypkg"],
@@ -23212,25 +23141,6 @@ def test_json_source_reflects_ebuild_vs_binary_and_is_omitted_for_no_visible_can
     assert by_package["newpkg"]["source"] == "ebuild"
     assert by_package["binaryonlypkg"]["source"] == "binary"
     assert payload["aborted"] is None
-
-    off_env = dict(fixture_env, PORTUALE_ABORT_PATH="0")
-    legacy = _run(
-        [str(emerge_binary)],
-        ["--pretend", "--json", "--usepkg", "dev-libs/missingdep", "dev-libs/binaryonlypkg"],
-        off_env,
-    )
-    assert legacy.returncode == 0
-    legacy_payload = json.loads(legacy.stdout)
-    legacy_by_package = {e["package"]: e for e in legacy_payload["entries"]}
-    assert "source" not in legacy_by_package["doesnotexist-anywhere"]
-    # The outcome is computed gate-independently (the gate guards only
-    # rendering + exit code): the legacy list still carries the abort
-    # reason.
-    assert legacy_payload["aborted"] == {
-        "reason": "unsatisfied-atom",
-        "atom": "dev-libs/doesnotexist-anywhere",
-        "parent": "dev-libs/missingdep-1.0",
-    }
 
 
 def test_json_dumps_the_whole_graph_unaffected_by_onlydeps(emerge_binary, fixture_env):
