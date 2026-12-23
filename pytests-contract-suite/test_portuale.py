@@ -9537,6 +9537,95 @@ def test_emerge_elog_save_and_save_summary_write_log_files(emerge_binary, tmp_pa
     ) in summary
 
 
+def test_emerge_elog_settings_come_from_make_conf(emerge_binary, tmp_path):
+    """The user's `PORTAGE_ELOG_*` choice in `make.conf` is honoured (charter
+    property 5; Portage reads them from `settings`): a source merge, a binary
+    merge and an unmerge write only what `save` / `PORTAGE_ELOG_CLASSES` ask
+    for, and the mail and command settings reach their modules. The calling
+    environment carries none of them and still wins when it does."""
+    import shutil
+
+    cfg = tmp_path / "cfg-elog"
+    shutil.copytree(Path(FIXTURES_ROOT), cfg, symlinks=True, ignore=fixtures_copytree_ignore())
+    sendmail = tmp_path / "sendmail"
+    _write_fake_sendmail(sendmail)
+    marker = tmp_path / "custom-ran"
+    logdir = tmp_path / "logs"
+    with (cfg / "etc/portage/make.conf").open("a") as fh:
+        fh.write(
+            "\nBINPKG_COMPRESS=\"gzip\"\n"
+            f'PKGDIR="{tmp_path / "pkgdir"}"\n'
+            f'PORTAGE_LOGDIR="{logdir}"\n'
+            'PORTAGE_ELOG_SYSTEM="save custom mail"\n'
+            'PORTAGE_ELOG_CLASSES="warn"\n'
+            f'PORTAGE_ELOG_COMMAND="echo \\${{PACKAGE}} \\${{LOGFILE}} >>{marker}"\n'
+            f'PORTAGE_ELOG_MAILURI="admin@example.org {sendmail}"\n'
+            'PORTAGE_ELOG_MAILFROM="box@example.org"\n'
+            'PORTAGE_ELOG_MAILSUBJECT="subj \\${PACKAGE}"\n'
+        )
+
+    def run(name, *args, extra=None, binary=emerge_binary):
+        root = tmp_path / name
+        if not root.exists():
+            shutil.copytree(Path(FIXTURES_ROOT) / "var", root / "var", ignore=fixtures_copytree_ignore())
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PORTAGE_ELOG")}
+        env.pop("PORTAGE_LOGDIR", None)
+        env["PORTAGE_CONFIGROOT"] = str(cfg)
+        env["ROOT"] = str(root)
+        env["DISTDIR"] = str(Path(FIXTURES_ROOT) / "distfiles")
+        env["PORTAGE_TMPDIR"] = str(tmp_path / "pt")
+        env.update(extra or {})
+        r = subprocess.run(
+            [str(binary), *args], capture_output=True, text=True, check=False, env=env
+        )
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    def saved(pf):
+        files = list((logdir / "elog").glob(f"dev-libs:{pf}:*.log"))
+        texts = [f.read_text() for f in files]
+        for f in files:
+            f.unlink()
+        return texts
+
+    warning = "WARN: postinst\na deprecated feature is still enabled\n"
+    for name, args in (
+        ("source", ["--buildpkg", "dev-libs/elogmsgpkg"]),
+        ("binary", ["--usepkgonly", "dev-libs/elogmsgpkg"]),
+    ):
+        out = run(name, *args)
+        assert "Messages for package" not in out, name
+        # `custom` saves the file once more, under the same or a later stamp.
+        assert set(saved("elogmsgpkg-1.0")) == {warning}, name
+        assert not (logdir / "elog/summary.log").exists(), name
+
+    assert marker.read_text().count("dev-libs/elogmsgpkg-1.0 ") == 2
+    mail = Path(f"{sendmail}.args").read_text()
+    assert mail.count("-f box@example.org admin@example.org") == 2
+    assert "Subject: subj dev-libs/elogmsgpkg-1.0" in Path(f"{sendmail}.body").read_text()
+
+    run("removal", "dev-libs/elogrmpkg")
+    saved("elogrmpkg-2.0")
+    run("removal", "-C", "dev-libs/elogrmpkg")
+    assert not (logdir / "elog/summary.log").exists()
+
+    # The standalone `ebuild <file> merge` path reads the same files.
+    ebuild_link = tmp_path / "ebuild"
+    ebuild_link.symlink_to(Path(emerge_binary).resolve())
+    run(
+        "standalone",
+        str(cfg / "repo/dev-libs/elogmsgpkg/elogmsgpkg-1.0.ebuild"),
+        "merge",
+        binary=ebuild_link,
+    )
+    assert set(saved("elogmsgpkg-1.0")) == {warning}
+    assert not (logdir / "elog/summary.log").exists()
+
+    out = run("env", "dev-libs/elogmsgpkg", extra={"PORTAGE_ELOG_SYSTEM": "echo"})
+    assert "Messages for package dev-libs/elogmsgpkg-1.0" in out
+    assert saved("elogmsgpkg-1.0") == []
+
+
 def _write_fake_sendmail(path):
     """A sendmail stand-in: appends its argv line to `<path>.args` and
     the message bytes to `<path>.body`, so a test can assert both the
