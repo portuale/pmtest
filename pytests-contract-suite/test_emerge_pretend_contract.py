@@ -27598,7 +27598,8 @@ def test_oracle_290_pulled_in_provider_rebuilds_installed_consumer(
     `:0/1=` slot-operator edge and rebuilds the installed consumer
     (`r  U pprov-2 [1]`, `rR pcons-1`) next to the slotconflict rows, and
     prints the "causing rebuilds" block (`pprov-2` -> `pcons-1`). Grounded
-    on the container probe `B-pprov-notreq-bt3/bt20` (Portage 3.0.82.2)."""
+    on the container probe `B-pprov-notreq-bt3/bt20` (Portage 3.0.82.2); the
+    `r  U` row also probed with Portage 3.0.84."""
     installed = [
         ("app-misc", "pprov", "1", "0/1", {"EAPI": "8"}),
         (
@@ -27624,7 +27625,7 @@ def test_oracle_290_pulled_in_provider_rebuilds_installed_consumer(
     assert result.returncode == 0
     assert _b1_merges(result.stdout) == [
         f'[ebuild  N     ] dev-libs/slotconflicttarget-1.0 to {root}',
-        f'[ebuild     U  ] app-misc/pprov-2 [1] to {root}',
+        f'[ebuild  r  U  ] app-misc/pprov-2 [1] to {root}',
         f'[ebuild  rR    ] app-misc/pcons-1 to {root}',
         f'[ebuild  N     ] dev-libs/slotconflictoldconsumer-1.0 to {root}',
         f'[ebuild  N     ] dev-libs/slotconflictnewconsumer-1.0 to {root}',
@@ -30633,10 +30634,9 @@ def test_236_collapsed_slot_operator_child_is_upgraded_by_the_update_probe(
     from the fixture-oracle `slotop` list's `-uDvN --oneshot
     dev-libs/consrdep` cell. With the collapse but without the probe's
     forcing half, portuale merged nothing here. The upgraded provider
-    itself carries no `r`: Portage tags `r` only through a
-    `force_reinstall` arg and there is no provider-side rule (backlog
-    #623; verified live on host Portage 3.0.83 on the same fixture
-    shape: plain `U` provpkg-2.0, 0 backtracks)."""
+    reads `r`: the probe puts the installed child into the replace set with
+    its parent. Portage 3.0.84 on this exact root prints `r  U` for
+    `provpkg-2.0` and `rR` for `consrdep` (probed 2026-12-23)."""
     installed = [
         ("dev-libs", "provpkg", "1.0", "0/1", {"EAPI": "8"}),
         (
@@ -30656,7 +30656,7 @@ def test_236_collapsed_slot_operator_child_is_upgraded_by_the_update_probe(
     ).stdout
     merges = [ln for ln in _b1_merges(out) if "dev-libs/provpkg" in ln or "dev-libs/cons" in ln]
     assert merges == [
-        f'[ebuild     U  ] dev-libs/provpkg-2.0 [1.0] to {root}',
+        f'[ebuild  r  U  ] dev-libs/provpkg-2.0 [1.0] to {root}',
         f'[ebuild  rR    ] dev-libs/consrdep-1.0 to {root}',
     ]
 
