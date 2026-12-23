@@ -29121,8 +29121,8 @@ def test_oracle_b0b_satisfied_replacement_p1_p1b_no_row(
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root} USE=\"flip\" ',
-        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root}',
+        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         "",
         "Total: 5 packages (3 upgrades, 2 new), Size of downloads: 0 KiB",
     ], result.stdout
@@ -29144,8 +29144,8 @@ def test_oracle_b0b_satisfied_replacement_p1_p1b_no_row(
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root_p1}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root_p1}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root_p1} USE=\"flip\" ',
-        f'[ebuild  N     ] dev-libs/bparent-1.1::testrepo to {root_p1}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root_p1}',
+        f'[ebuild  N     ] dev-libs/bparent-1.1::testrepo to {root_p1}',
         "",
         "Total: 5 packages (2 upgrades, 3 new), Size of downloads: 0 KiB",
     ], result.stdout
@@ -29175,8 +29175,8 @@ def test_oracle_b0b_satisfied_replacement_p2b_installed_dep_no_row(
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root}',
-        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root}',
+        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root} USE=\"flip\" ',
         "",
         "Total: 5 packages (3 upgrades, 2 new), Size of downloads: 0 KiB",
@@ -29197,9 +29197,8 @@ def test_oracle_b0b_satisfied_replacement_p2c_inline_row(
 
     Container oracle, Portage 3.0.82.2 (`differential-test-bed/findings/l0.md` "#68/#72 B0b",
     p2c): Portage order newpkg, upgradepkg, withdeps, bparent-1.1,
-    blocked-2.0. Portuale's independent-package interleave differs
-    (bparent-1.1 before withdeps -- the standing merge-order class); the
-    row and counter bytes are the oracle's.
+    blocked-2.0; order, row and counter are the oracle's. The owner waits
+    for the replacement until nothing else can move.
     """
     configroot = _b0b_configroot(
         tmp_path, fixtures_root, 'BDEPEND="~dev-libs/bparent-1.1"'
@@ -29214,8 +29213,8 @@ def test_oracle_b0b_satisfied_replacement_p2c_inline_row(
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root}',
-        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root}',
+        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root} USE=\"flip\" ',
         '[blocks b      ] <dev-libs/blocked-2.0 ("<dev-libs/blocked-2.0" is soft '
         "blocking dev-libs/bparent-1.1)",
@@ -29250,8 +29249,8 @@ def test_oracle_b0b_satisfied_replacement_p2d_transitive_inline_row(
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root}',
-        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root}',
+        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/bmid-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root} USE=\"flip\" ',
         '[blocks b      ] <dev-libs/blocked-2.0 ("<dev-libs/blocked-2.0" is soft '
@@ -29286,8 +29285,8 @@ def test_oracle_b0b_satisfied_replacement_p2e_runtime_inline_row(
     assert result.stdout.splitlines() == [
         f'[ebuild  N     ] dev-libs/newpkg-1.0::testrepo to {root}',
         f'[ebuild     U  ] dev-libs/upgradepkg-2.0::testrepo [1.0::testrepo] to {root}',
-        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild  N     ] dev-libs/withdeps-1.0::testrepo to {root}',
+        f'[ebuild     U  ] dev-libs/bparent-1.1::testrepo [1.0::testrepo] to {root}',
         f'[ebuild     U  ] dev-libs/blocked-2.0::testrepo [1.0::testrepo] to {root} USE=\"flip\" ',
         '[blocks b      ] <dev-libs/blocked-2.0 ("<dev-libs/blocked-2.0" is soft '
         "blocking dev-libs/bparent-1.1)",
