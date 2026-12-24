@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DEPEND=!!dev-libs/samepkg
+DESCRIPTION=fixture package: one blocker named by two dependency keys
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=!!dev-libs/samepkg
+SLOT=0
+_md5_=e506b0613d94b7b46cbfe683dcbec195
