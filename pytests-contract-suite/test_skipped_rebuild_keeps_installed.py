@@ -17,6 +17,10 @@ updates/rebuilds have been skipped due to a dependency conflict:" naming
 The warning's layout differs between the two tools, so only its contents are
 checked.
 
+The same holds with `--backtrack=0`, where the rebuild was planned with no
+warning, and when `p1176mt` itself is the argument of `-uDN`, which reported a
+slot conflict. Portage 3.0.84 skips and warns in all of these.
+
 Temporary roots and a generated repository; only `--pretend` runs are checked.
 """
 
@@ -63,17 +67,22 @@ def test_the_installed_package_is_kept(emerge_binary, tmp_path, older, usepkg):
         flags = ["--usepkg"]
 
     kind = "[binary " if usepkg else "[ebuild "
-    for args, merged in (
-        (["--emptytree"], [PY]),
-        (["--emptytree", "--complete-graph"], [PY]),
-        (["--update", "--deep", "--newuse"], []),
+    update = ["--update", "--deep", "--newuse"]
+    for args, atom, merged in (
+        (["--emptytree"], PY, [PY]),
+        (["--emptytree", "--complete-graph"], PY, [PY]),
+        (["--emptytree", "--backtrack=0"], PY, [PY]),
+        (update, PY, []),
+        ([*update, "--backtrack=0"], PY, []),
+        (update, MT, []),
+        ([*update, "--backtrack=0"], MT, []),
     ):
-        rc, out = _emerge(emerge_binary, env, "--pretend", *args, *flags, PY)
+        rc, out = _emerge(emerge_binary, env, "--pretend", *args, *flags, atom)
         assert rc == 0, out
         rows = _rows(out)
         assert len(rows) == len(merged), out
-        for row, atom in zip(rows, merged):
-            assert row.startswith(kind) and f"{atom}-1 " in row, out
+        for row, wanted in zip(rows, merged):
+            assert row.startswith(kind) and f"{wanted}-1 " in row, out
         assert SKIPPED in out, out
         warning = out.split(SKIPPED)[1]
         assert f"{MT}-1" in warning, out
