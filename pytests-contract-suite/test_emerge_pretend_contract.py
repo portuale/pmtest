@@ -3088,8 +3088,8 @@ CASES = [
     ("#404: --clean --pretend still lists the outdated unmergepkg (autoclean reuse guard)", ["--clean", "--pretend"], 0),
     ("#375: --update-if-installed skips a package that is not installed (pg367-top)", ["-pvD", "--update-if-installed", "dev-libs/pg367-top"], 0),
     ("#375: --update-if-installed updates an installed package (unsatuseslotalt)", ["-pv", "--update-if-installed", "dev-libs/unsatuseslotalt"], 0),
-    ("#396: --usepkgonly=n drops the ebuild database (a new package has no candidate)", ["-pv", "--usepkgonly=n", "dev-libs/pg367-top"], 1),
-    ("#396: --usepkgonly=n -u on an installed package plans nothing (pg34-blib)", ["-pvuD", "--usepkgonly=n", "dev-libs/pg34-blib"], 0),
+    ("#1195: --usepkgonly=n is the option not given (a new package is planned)", ["-pv", "--usepkgonly=n", "dev-libs/pg367-top"], 0),
+    ("#1195: --usepkgonly=n -u on an installed package keeps the ebuilds (pg34-blib)", ["-pvuD", "--usepkgonly=n", "dev-libs/pg34-blib"], 0),
     ("#396: -K -u on an installed package without a binary plans nothing (pg34-blib)", ["-pvuDK", "dev-libs/pg34-blib"], 0),
     ("#393: --update --package-moves=n keeps an installed same-version other slot (slotmovepkg)", ["--pretend", "--update", "--package-moves=n", "dev-libs/slotmovepkg"], 0),
     ("#392: a new-slot row diffs USE against the installed other slot (no USE without -v)", ["--pretend", "--update", "dev-libs/unsatuseslotalt"], 0),
@@ -34670,27 +34670,14 @@ def test_update_if_installed_skips_uninstalled_arguments(emerge_binary, fixture_
     ) == [("NS", "dev-libs/unsatuseslotalt-2.0:2")]
 
 
-def test_usepkgonly_n_drops_the_ebuild_database(emerge_binary, fixture_env):
-    """#396: `--usepkgonly=n` keeps the key in Portage's `myopts`, so
-    `"--usepkgonly" not in myopts` (`depgraph.py:809`) leaves the ebuild
-    database out. Expected from Portage 3.0.82.2, portuale
-    `LLM/evidence/2026-10-18-s8/out/c396-*.txt`: a NEW package has no
-    candidate (rc 1, `no ebuilds to satisfy`); an installed one under `-u`
-    plans nothing (`Total: 0`, rc 0), with `-K` the same."""
-    new = _run(
-        [str(emerge_binary)], ["-pv", "--usepkgonly=n", "dev-libs/pg367-top"], fixture_env
-    )
-    assert new.returncode == 1
-    assert 'there are no ebuilds to satisfy "dev-libs/pg367-top"' in new.stderr
-    for extra in (["--usepkgonly=n"], ["-K"]):
-        old = _run(
-            [str(emerge_binary)],
-            ["-pvuD", *extra, "dev-libs/pg34-blib"],
-            fixture_env,
-        )
-        assert old.returncode == 0, (extra, old.stderr)
-        assert old.stdout.splitlines()[-1] == "Total: 0 packages, Size of downloads: 0 KiB"
-        assert "[ebuild" not in old.stdout
+def test_usepkgonly_keeps_an_installed_package_without_a_binary(emerge_binary, fixture_env):
+    """#396: `-K -u` on an installed package that has no binary plans nothing
+    and is no error (rc 0, `Total: 0`). Expected from Portage 3.0.82.2,
+    portuale `LLM/evidence/2026-10-18-s8/out/c396-*.txt`."""
+    old = _run([str(emerge_binary)], ["-pvuD", "-K", "dev-libs/pg34-blib"], fixture_env)
+    assert old.returncode == 0, old.stderr
+    assert old.stdout.splitlines()[-1] == "Total: 0 packages, Size of downloads: 0 KiB"
+    assert "[ebuild" not in old.stdout
 
 
 def test_new_slot_row_has_no_use_string_without_verbose(emerge_binary, fixture_env):
@@ -34828,16 +34815,6 @@ def test_emerge_without_target_or_action_prints_the_short_help_and_exits_1(
     "args, first, tail",
     [
         (
-            ["-pv", "--usepkgonly=n", "dev-libs/pg367-top"],
-            'emerge: there are no ebuilds to satisfy "dev-libs/pg367-top".',
-            "dev-libs/pg367-itop, dev-libs/pg367-s, dev-libs/pg34-btool",
-        ),
-        (
-            ["-pv", "--usepkg", "--usepkgonly=n", "dev-libs/pg367-top"],
-            'emerge: there are no ebuilds to satisfy "dev-libs/pg367-top".',
-            "dev-libs/pg367-itop, dev-libs/pg367-s, dev-libs/pg34-btool",
-        ),
-        (
             ["-pvK", "dev-libs/doesnotexist"],
             'emerge: there are no binary packages to satisfy "dev-libs/doesnotexist".',
             "dev-libs/nomtarget, dev-libs/unsatuseinst, dev-libs/nestedsetpkg",
@@ -34848,10 +34825,10 @@ def test_similar_names_search_reads_the_databases_portage_reads(
     emerge_binary, fixture_env, args, first, tail
 ):
     """Backlog #417: the `searching for similar names` block's candidates come from the
-    installed db, the ebuild db unless `--usepkgonly` (any value) drops it, and the binary db
+    installed db, the ebuild db unless `--usepkgonly` drops it, and the binary db
     under `--usepkg` (`similar_name_search(dbs, atom)`); `cp_exists` reads the same set.
-    Expected text captured on Portage 3.0.82.2 (`LLM/evidence/2026-10-18-s8/out/c396-pv-upo-n-new.txt`,
-    `c396-pv-usepkg-upo-n-new.txt`, `c396-pv-K-installed-nonexistent.txt` in portuale)."""
+    Expected text captured on Portage 3.0.82.2
+    (`LLM/evidence/2026-10-18-s8/out/c396-pv-K-installed-nonexistent.txt` in portuale)."""
     result = _run([str(emerge_binary)], args, fixture_env)
     assert result.returncode == 1
     lines = result.stderr.splitlines()
@@ -34943,15 +34920,12 @@ def test_pubgrub_plans_binaries_like_the_default_solver(emerge_binary, fixture_e
     [
         (["--usepkgonly", "dev-libs/newpkg"], 1),
         (["--usepkgonly", "dev-libs/pg367-top"], 1),
-        (["--usepkgonly=n", "dev-libs/pg367-top"], 1),
-        (["-uD", "--usepkgonly=n", "dev-libs/pg34-blib"], 0),
         (["--usepkgonly", "--getbinpkg=y", "dev-libs/binebuildtie"], 0),
         (["--usepkgonly", "--getbinpkg=y", "dev-libs/binbdepconsumer"], 0),
     ],
 )
 def test_pubgrub_usepkgonly_drops_the_ebuild_pool(emerge_binary, fixture_env, args, rc):
-    """Backlog #430 S3: `--usepkgonly` (and the explicit `=n` spelling, which Portage also
-    treats as dropping the ebuild db) leaves only binaries and installed packages in the pool,
+    """Backlog #430 S3: `--usepkgonly` leaves only binaries and installed packages in the pool,
     so an ebuild-only package is "no binary packages to satisfy" rather than a source build.
     Expected output is the default solver's, which pins Portage's `dbs` construction."""
     base = ["-pv", *args]
