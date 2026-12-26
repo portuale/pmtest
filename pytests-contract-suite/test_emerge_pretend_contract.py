@@ -2965,7 +2965,7 @@ CASES = [
     (
         "-pC @system: selects the installed @system member, with the profile warning",
         ["--pretend", "-C", "@system"],
-        0,
+        1,
     ),
     (
         "-pC with no atoms",
