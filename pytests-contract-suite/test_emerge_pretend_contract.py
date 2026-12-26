@@ -2953,9 +2953,9 @@ CASES = [
         0,
     ),
     (
-        "-pC sys-apps/portage: refused, nothing selected",
+        "-pC sys-apps/portage in a foreign ROOT: selected",
         ["--pretend", "-C", "sys-apps/portage"],
-        1,
+        0,
     ),
     (
         "-pC: an atom that matches no installed package",
@@ -20186,24 +20186,15 @@ def test_unmerge_pretend_vdb_path_pinned_output(
         _assert_harvested(rust)
 
 
-def test_unmerge_pretend_refuses_portage_itself(emerge_binary, fixture_env):
-    """Portage _unmerge_display: `sys-apps/portage` (PORTAGE_PACKAGE_ATOM)
-    is moved from `selected` to `protected` with a note, and if it was
-    the only selection the run reports nothing selected and exits 1."""
+def test_unmerge_pretend_selects_portage_itself_in_foreign_root(emerge_binary, fixture_env):
+    """Portage _unmerge_display protects `sys-apps/portage` only when
+    ROOT is `/`; the fixture ROOT is not `/`, so it is an ordinary
+    selectable package and the pretend unmerge succeeds."""
     result = _run([str(emerge_binary)], ["--pretend", "-C", "sys-apps/portage"], fixture_env)
-    assert result.returncode == 1
-    assert result.stdout.splitlines() == [
-        "",
-        f">>> Using system located in ROOT tree {fixture_env['ROOT']}/",
-        "",
-        ">>> These are the packages that would be unmerged:",
-        "",
-        ">>> No packages selected for removal by unmerge",
-    ]
-    assert (
-        "Not unmerging package sys-apps/portage-1.0 since there is no valid reason"
-        in result.stderr
-    )
+    assert result.returncode == 0
+    assert "All selected packages: =sys-apps/portage-1.0" in result.stdout
+    assert "sys-apps/portage\n    selected: 1.0" in result.stdout
+    assert "Not unmerging package sys-apps/portage-1.0" not in result.stderr
 
 
 def test_unmerge_without_pretend_is_no_longer_gated(emerge_binary, fixture_env):
