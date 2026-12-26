@@ -8018,44 +8018,52 @@ def test_merge_skips_an_identical_file_preserving_ownership(emerge_binary, tmp_p
             check=False,
         )
 
-    first = merge()
-    assert first.returncode == 0, (first.stdout, first.stderr)
-    dest = root / "usr/share/binpkgrmpkg/payload-1.0.txt"
-    assert dest.is_file()
+    try:
+        first = merge()
+        assert first.returncode == 0, (first.stdout, first.stderr)
+        dest = root / "usr/share/binpkgrmpkg/payload-1.0.txt"
+        assert dest.is_file()
 
-    # Real installed-1:1 case: make the destination look like a file the
-    # image shipped as bin:bin, record its inode, re-merge the identical
-    # ebuild.
-    swapped = subprocess.run(
-        [*sudo, "chown", "1:1", str(dest)], capture_output=True, check=False
-    )
-    assert swapped.returncode == 0, swapped.stderr
-    ino = os.stat(dest).st_ino
-    second = merge()
-    assert second.returncode == 0, (second.stdout, second.stderr)
-    st = os.stat(dest)
-    assert (st.st_uid, st.st_gid) == (1, 1), (
-        "an identical re-merge must leave the destination's ownership alone"
-    )
-    assert st.st_ino == ino, "an identical re-merge must not replace the inode"
+        # Real installed-1:1 case: make the destination look like a file the
+        # image shipped as bin:bin, record its inode, re-merge the identical
+        # ebuild.
+        swapped = subprocess.run(
+            [*sudo, "chown", "1:1", str(dest)], capture_output=True, check=False
+        )
+        assert swapped.returncode == 0, swapped.stderr
+        ino = os.stat(dest).st_ino
+        second = merge()
+        assert second.returncode == 0, (second.stdout, second.stderr)
+        st = os.stat(dest)
+        assert (st.st_uid, st.st_gid) == (1, 1), (
+            "an identical re-merge must leave the destination's ownership alone"
+        )
+        assert st.st_ino == ino, "an identical re-merge must not replace the inode"
 
-    # Negative control: content differs -> Portage moves the file, which
-    # takes the source's own 0:0 ownership.
-    bumped = subprocess.run(
-        [*sudo, "sh", "-c", f"printf 'changed\\n' >> '{dest}'"],
-        capture_output=True,
-        check=False,
-    )
-    assert bumped.returncode == 0, bumped.stderr
-    third = merge()
-    assert third.returncode == 0, (third.stdout, third.stderr)
-    st = os.stat(dest)
-    assert (st.st_uid, st.st_gid) == (0, 0), (
-        "a differing file must be replaced, taking the source's ownership"
-    )
-    assert dest.read_text() == "payload 1.0\n", (
-        "a differing destination must be overwritten with the source content"
-    )
+        # Negative control: content differs -> Portage moves the file, which
+        # takes the source's own 0:0 ownership.
+        bumped = subprocess.run(
+            [*sudo, "sh", "-c", f"printf 'changed\\n' >> '{dest}'"],
+            capture_output=True,
+            check=False,
+        )
+        assert bumped.returncode == 0, bumped.stderr
+        third = merge()
+        assert third.returncode == 0, (third.stdout, third.stderr)
+        st = os.stat(dest)
+        assert (st.st_uid, st.st_gid) == (0, 0), (
+            "a differing file must be replaced, taking the source's ownership"
+        )
+        assert dest.read_text() == "payload 1.0\n", (
+            "a differing destination must be overwritten with the source content"
+        )
+    finally:
+        # The merge ran as root, so both trees it touched are root-owned.
+        subprocess.run(
+            [*sudo, "rm", "-rf", str(root), str(tmp_path / "portage-tmpdir")],
+            capture_output=True,
+            check=False,
+        )
 
 
 def test_emerge_unmerge_without_pretend_really_removes_and_deselects(

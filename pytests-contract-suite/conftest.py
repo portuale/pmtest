@@ -60,6 +60,7 @@ import pytest
 # future test) -- harmless, since it plays no part in the basetemp fix
 # above.
 _TMP_BASE = os.environ.get("PMTEST_TMPDIR") or os.environ.get("TMPDIR") or "/var/tmp/pmtest"
+_TMP_BASE_EXISTED = Path(_TMP_BASE).exists()
 os.environ.setdefault("TMPDIR", _TMP_BASE)
 # Plan #989: `PORTUALE_DETERMINISTIC=1` is the one switch that makes a run's
 # output deterministic (the resolution time becomes `0.00`). Default it here,
@@ -87,6 +88,8 @@ os.environ["PORTAGE_LOGDIR"] = ""
 os.environ.setdefault(
     "PMTEST_REPOS_FILTER_SRC", str(Path(_TMP_BASE) / "repos-filter-global.conf")
 )
+_REPOS_FILTER_SRC_PATH = Path(os.environ["PMTEST_REPOS_FILTER_SRC"])
+_REPOS_FILTER_SRC_EXISTED = _REPOS_FILTER_SRC_PATH.exists()
 REPOS_FILTER_SH = Path(__file__).resolve().parent / "repos_filter.sh"
 _REPOS_FILTER_SRC_TEXT = (
     "# Backlog #564 filter: comments only, so neither manager sees a host repo.\n"
@@ -450,6 +453,31 @@ def pytest_sessionfinish(session, exitstatus):
         )
     if not session.exitstatus:
         session.exitstatus = 1
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """Leave no session scratch behind, including root-owned files from a
+    test that ran through sudo."""
+    if hasattr(config, "workerinput"):
+        return
+    basetemp = config.option.basetemp
+    if basetemp:
+        path = Path(basetemp)
+        if path.resolve() != Path("/") and path.exists():
+            shutil.rmtree(path, ignore_errors=True)
+            if path.exists():
+                _sudo_rm_rf(path)
+    if not _REPOS_FILTER_SRC_EXISTED:
+        try:
+            _REPOS_FILTER_SRC_PATH.unlink()
+        except OSError:
+            pass
+    if not _TMP_BASE_EXISTED:
+        try:
+            Path(_TMP_BASE).rmdir()
+        except OSError:
+            pass
 
 
 @pytest.hookimpl(tryfirst=True)

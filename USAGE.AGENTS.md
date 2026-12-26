@@ -230,8 +230,9 @@ risposta registrata (returncode, stdout, stderr) se esiste.
 4206 test passati. Il venv con xdist sta in `/var/tmp/pxvenv` (si ricrea da
 solo). A `-n 16` il guadagno è piccolo (~76 s) e una volta su quattro una run
 è uscita con codice 1 senza che il nome del fallimento sia stato catturato:
-usare 8. Dopo la run: `sudo rm -rf /var/tmp/pytest-parallel` (un test crea file
-di root) e `git clean -fdq fixtures/`.
+usare 8. La sessione rimuove da sola il proprio basetemp, incluso un albero
+root-owned creato via `sudo`; dopo la run resta solo `git clean -fdq fixtures/`
+per lo stato runtime sotto `fixtures/`.
 
 ## Filtro repos.conf (backlog #564)
 
