@@ -73,7 +73,7 @@ def test_missing_saved_environment_does_not_reuse_a_leftover_environment(
     # An earlier failed removal seeded this entry's saved environment into
     # ${T}/environment; the entry later has no environment.bz2 of its own.
     entry = root / "var/db/pkg" / CATEGORY / "p1336-1"
-    temp = tmp_path / "pt/portage" / CATEGORY / "p1336-1" / "temp"
+    temp = tmp_path / "pt/portage/._unmerge_" / CATEGORY / "p1336-1" / "temp"
     temp.mkdir(parents=True, exist_ok=True)
     (temp / "environment").write_bytes(
         bz2.decompress((entry / "environment.bz2").read_bytes())
@@ -96,7 +96,7 @@ def test_saved_environment_still_wins_when_present(tmp_path, emerge_binary):
     (root / "stamp").write_text("first")
     rc, out = _emerge(emerge_binary, env, "--oneshot", f"={PKG}-1")
     assert rc == 0, out
-    temp = tmp_path / "pt/portage" / CATEGORY / "p1336-1" / "temp"
+    temp = tmp_path / "pt/portage/._unmerge_" / CATEGORY / "p1336-1" / "temp"
     temp.mkdir(parents=True, exist_ok=True)
     (temp / "environment").write_text('STAMP="stale"\n')
 
