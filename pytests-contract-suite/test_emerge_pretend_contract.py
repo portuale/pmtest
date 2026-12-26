@@ -24307,7 +24307,6 @@ def test_info_stacks_make_globals_profile_env_and_info_vars(
     # emerge --info USE display (Portage regenerate()'s
     # myflags.difference_update(self.usemask)).
     (repo / "profiles/pfx/use.mask").write_text("maskedflag\n")
-    (repo / "profiles/pfx/parent").write_text("")
     (cfg / "etc/portage").mkdir(parents=True)
     (cfg / "etc/portage/make.profile").symlink_to(repo / "profiles/pfx")
     (cfg / "etc/portage/repos.conf").write_text(
