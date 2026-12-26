@@ -16683,9 +16683,10 @@ def test_usepkg_exclude_drops_the_only_binary_candidate(emerge_binary, fixture_e
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     # Portage 3.0.82.2 (`LLM/evidence/2026-10-18-s8/out373/c373-exclude.txt` in portuale,
-    # backlog #416): the dropped binary stays in the pool as a reason-less masked row.
+    # backlog #416): the dropped binary reports as masked. Owner decision for #1394:
+    # the row names the option that dropped it instead of Portage's empty reason.
     assert result.stderr.strip() == _all_masked(
-        "dev-libs/binaryonlypkg", "dev-libs/binaryonlypkg-1.0", ""
+        "dev-libs/binaryonlypkg", "dev-libs/binaryonlypkg-1.0", "--usepkg-exclude"
     )
 
 
@@ -16710,9 +16711,10 @@ def test_usepkg_include_gates_binary_eligibility_both_ways(emerge_binary, fixtur
     )
     assert non_matching.returncode == 1
     assert non_matching.stdout == _TOP_LEVEL_ABORT_STDOUT
-    # Same reason-less masked row as `--usepkg-exclude` (backlog #416).
+    # Same masked row as `--usepkg-exclude`, naming the include the list did
+    # not match (backlog #416, #1394).
     assert non_matching.stderr.strip() == _all_masked(
-        "dev-libs/binaryonlypkg", "dev-libs/binaryonlypkg-1.0", ""
+        "dev-libs/binaryonlypkg", "dev-libs/binaryonlypkg-1.0", "--usepkg-include"
     )
 
     matching = _run(
