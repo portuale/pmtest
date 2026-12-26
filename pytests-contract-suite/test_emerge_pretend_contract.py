@@ -8809,13 +8809,20 @@ def test_s1_no_make_profile_ignores_the_user_profile(
     with an empty chain and reports the package masked by the missing
     keyword — same exit code, documented reason gap). The hermetic
     root below pins portuale's side."""
-    env, _ = _t346_user_profile_root(
+    env, cfg = _t346_user_profile_root(
         tmp_path, fixtures_root, {"use.force": "x\n"}, make_profile=False
     )
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/t341-dep"], env)
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
-    assert result.stderr.strip() == _all_masked(
+    profile_warning = (
+        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
+        "probably prevent most merges.\n"
+        f"!!! It should point into a profile within "
+        f"{fixtures_root / 'repo/profiles'}/\n"
+        "!!! (You can safely ignore this message when syncing. It's harmless.)"
+    )
+    assert result.stderr.strip() == profile_warning + "\n\n" + _all_masked(
         "dev-libs/t341-dep", "dev-libs/t341-dep-1::t341", "missing keyword"
     )
 

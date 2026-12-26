@@ -3021,8 +3021,15 @@ def test_emerge_regen_regenerates_md5_cache_from_the_depend_phase(
         env=env,
     )
     assert rej.returncode == 1
+    profile_warning = (
+        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
+        "probably prevent most merges.\n"
+        f"!!! It should point into a profile within {repo / 'profiles'}/\n"
+        "!!! (You can safely ignore this message when syncing. It's harmless.)"
+    )
     assert rej.stderr.strip() == (
-        "emerge: The 'regen' action does not support '--pretend'."
+        profile_warning
+        + "\nemerge: The 'regen' action does not support '--pretend'."
     )
 
 
@@ -4082,7 +4089,12 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
         in result.stdout
     )
     assert "temp/build.log'" in result.stdout
-    assert result.stderr == ""
+    assert result.stderr == (
+        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
+        "probably prevent most merges.\n"
+        f"!!! It should point into a profile within {repo / 'profiles'}/\n"
+        "!!! (You can safely ignore this message when syncing. It's harmless.)\n"
+    )
 
 
 def test_emerge_thick_manifest_unlisted_file_aborts_before_setup(emerge_binary, tmp_path):
