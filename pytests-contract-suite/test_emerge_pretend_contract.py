@@ -12010,7 +12010,10 @@ def test_binpkg_respect_use_rejects_a_use_mismatched_binary_by_default(
     assert result.stdout.splitlines() == [
                                              f'[ebuild  N     ] dev-libs/binaryusemismatchpkg-1.0 to {fixture_env["ROOT"]} USE="foo" ',
                                          ]
-    assert result.stderr == ""
+    assert (
+        "ignored due to non matching USE:\n\n"
+        '    =dev-libs/binaryusemismatchpkg-1.0 -foo\n'
+    ) in result.stderr
 
 
 def test_use_mismatched_remote_binary_at_the_ebuilds_key_does_not_hide_the_ebuild(
@@ -13067,7 +13070,7 @@ def test_use_ebuild_visibility_enforces_the_check_under_usepkgonly(
     args = ["--pretend", "--getbinpkgonly", "--use-ebuild-visibility", "dev-libs/eqebvispkg"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     assert rust.returncode == 1
-    assert 'no binary packages to satisfy "dev-libs/eqebvispkg"' in rust.stderr
+    assert "- dev-libs/eqebvispkg-2.0::gentoo (masked by: ebuild not available)" in rust.stderr
 
 
 def test_getbinpkg_multi_instance_newest_build_time_wins(
@@ -36837,17 +36840,15 @@ def _all_binary_masked(atom: str, cpv_repo: str, reason: str, root: str) -> str:
 
 
 def _s509_block(cpv_row: str, root: str) -> str:
-    """The ignored-due-to-user-patches block (backlog #509 oracle shape 02),
-    without the leading blank line."""
+    """The ignored-due-to-user-patches block, without the leading blank line."""
     return (
         "!!! The following binary packages have been ignored due to user patches:\n"
         "\n"
-        f"     {cpv_row} for {root}/\n"
+        f"    {cpv_row} for {root}/\n"
         "\n"
-        "NOTE: The --binpkg-respect-user-patches=n option will prevent\n"
-        "      emerge from ignoring these binary packages.\n"
-        "      Using --binpkg-respect-user-patches=y will silence this\n"
-        "      warning.\n"
+        "NOTE: The --binpkg-respect-user-patches=n option will prevent emerge\n"
+        "      from ignoring these binary packages if possible.\n"
+        "      Using --binpkg-respect-user-patches=y will silence this warning.\n"
     )
 
 
@@ -36883,7 +36884,7 @@ def test_509_differ_merges_ebuild_and_reports_block(emerge_binary, fixture_env, 
     result = _s509_run(emerge_binary, env, "-k", "app-misc/up-b")
     assert result.returncode == 0, result.stderr
     assert f"[ebuild  N     ] app-misc/up-b-1.0 to {env['ROOT']}" in result.stdout
-    assert _s509_block("app-misc/up-b-1.0-1", env["ROOT"]) in result.stderr
+    assert _s509_block("app-misc/up-b-1.0::up509", env["ROOT"]) in result.stderr
 
 
 def test_509_differ_usewpkgonly_aborts_with_mask_reason(emerge_binary, fixture_env, tmp_path):
@@ -36897,7 +36898,7 @@ def test_509_differ_usewpkgonly_aborts_with_mask_reason(emerge_binary, fixture_e
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     assert result.stderr == (
         "\n"
-        + _s509_block("app-misc/up-b-1.0-1", env["ROOT"])
+        + _s509_block("app-misc/up-b-1.0::up509", env["ROOT"])
         + "\n"
         + _all_binary_masked("app-misc/up-b", "app-misc/up-b-1.0::up509", "user patches", env["ROOT"])
         + "\n\n"
@@ -36925,7 +36926,7 @@ def test_509_missing_key_with_local_patches_masks(emerge_binary, fixture_env, tm
     result = _s509_run(emerge_binary, env, "-k", "app-misc/up-c")
     assert result.returncode == 0, result.stderr
     assert f"[ebuild  N     ] app-misc/up-c-1.0 to {env['ROOT']}" in result.stdout
-    assert _s509_block("app-misc/up-c-1.0-1", env["ROOT"]) in result.stderr
+    assert _s509_block("app-misc/up-c-1.0::up509", env["ROOT"]) in result.stderr
 
 
 def test_509_missing_key_without_local_patches_is_trusted(emerge_binary, fixture_env, tmp_path):
@@ -36986,7 +36987,7 @@ def test_509_verbose_names_triggering_files(emerge_binary, fixture_env, tmp_path
     assert head.endswith(
         "!!! The following binary packages have been ignored due to user patches:\n"
         "\n"
-        f"     app-misc/up-b-1.0-1 for {env['ROOT']}/\n"
+        f"    app-misc/up-b-1.0::up509 for {env['ROOT']}/\n"
         "\n"
     )
     assert tail.startswith(
@@ -36995,9 +36996,8 @@ def test_509_verbose_names_triggering_files(emerge_binary, fixture_env, tmp_path
 
 
 def test_509_slot_qualified_binary_row(emerge_binary, fixture_env, tmp_path):
-    """Backlog #509: the block row carries `:slot` and `-build_id`
-    (`cpv:slot-build_id`); the mask row stays bare. Oracle:
-    `LLM/evidence/2026-10-23-509/captures/13-slot-K.*`."""
+    """A binary in another slot is named like the others, in the notice and in
+    the mask row."""
     env = _user_patches_env(fixture_env, tmp_path)
     packages = Path(env["PORTAGE_CONFIGROOT"]) / "pkgdir" / "Packages"
     lines = packages.read_text().split("\n")
@@ -37015,7 +37015,7 @@ def test_509_slot_qualified_binary_row(emerge_binary, fixture_env, tmp_path):
     assert result.returncode == 1
     assert (
         "\n"
-        + _s509_block("app-misc/up-e-1.0:1-1", env["ROOT"])
+        + _s509_block("app-misc/up-e-1.0::up509", env["ROOT"])
         + "\n"
         + _all_binary_masked("app-misc/up-e", "app-misc/up-e-1.0::up509", "user patches", env["ROOT"])
         + "\n\n"
