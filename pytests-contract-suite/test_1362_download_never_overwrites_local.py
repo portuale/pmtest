@@ -42,7 +42,7 @@ PF = f"{PN}-1"
 ATOM = f"{CATEGORY}/{PN}"
 
 
-def _write_ebuild(repo):
+def _write_ebuild(repo, extra=""):
     text = (
         f'EAPI=8\nDESCRIPTION="{PF}"\nSLOT="0"\nKEYWORDS="amd64"\nIUSE="foo bar"\n'
         "S=${WORKDIR}\n"
@@ -53,7 +53,7 @@ def _write_ebuild(repo):
         "\telse\n"
         '\t\techo bar > "${ED}"/usr/share/p1362/value || die\n'
         "\tfi\n"
-        "}\n"
+        "}\n" + extra
     )
     pkg_dir = repo / CATEGORY / PN
     pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -61,7 +61,7 @@ def _write_ebuild(repo):
     cache_dir = repo / "metadata/md5-cache" / CATEGORY
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / PF).write_text(
-        f"DEFINED_PHASES=install\nDESCRIPTION={PF}\nEAPI=8\nIUSE=foo bar\n"
+        f"DEFINED_PHASES=install{' pretend' if extra else ''}\nDESCRIPTION={PF}\nEAPI=8\nIUSE=foo bar\n"
         "KEYWORDS=amd64\nSLOT=0\n"
         f"_md5_={hashlib.md5(text.encode()).hexdigest()}\n"
     )
@@ -168,9 +168,10 @@ def _assert_index_vouches_for_files(pkgdir):
             assert s["BLAKE2B"] == hashlib.blake2b(body).hexdigest(), (rel, s)
 
 
-@pytest.mark.parametrize("how", ["binrepo_location", "portage_binhost"])
-def test_download_into_pkgdir_preserves_local_build_and_index(emerge_binary, tmp_path, how):
-    cfg, root, pkgdir, binhost, env = _setup(tmp_path)
+def _publish_clash(emerge_binary, tmp_path, setup):
+    """Publishes a foo build whose index `PATH` names the local bar build in
+    `$PKGDIR`. Returns that relative path and the local bytes."""
+    cfg, _root, pkgdir, binhost, env = setup
     rc, out = _emerge(emerge_binary, env, "-B", "--color=n", f"={ATOM}-1")
     assert rc == 0, out
     # Like g21_binhostvar's publish(): copy to `old` and empty $PKGDIR, so
@@ -196,7 +197,10 @@ def test_download_into_pkgdir_preserves_local_build_and_index(emerge_binary, tmp
     shutil.copytree(old, pkgdir)
     pkglocal = pkgdir / local_rel
     assert pkglocal.read_bytes() == local_bytes
+    return local_rel, local_bytes
 
+
+def _use_binhost(cfg, pkgdir, binhost, how):
     if how == "binrepo_location":
         (cfg / "etc/portage/binrepos.conf").write_text(
             f"[h]\nsync-uri = file://{binhost}\nlocation = {pkgdir}\n"
@@ -209,6 +213,15 @@ def test_download_into_pkgdir_preserves_local_build_and_index(emerge_binary, tmp
                 'FEATURES="${FEATURES} binpkg-ignore-signature"\n'
             )
 
+
+@pytest.mark.parametrize("how", ["binrepo_location", "portage_binhost"])
+def test_download_into_pkgdir_preserves_local_build_and_index(emerge_binary, tmp_path, how):
+    cfg, root, pkgdir, binhost, env = _setup(tmp_path)
+    local_rel, local_bytes = _publish_clash(
+        emerge_binary, tmp_path, (cfg, root, pkgdir, binhost, env)
+    )
+    pkglocal = pkgdir / local_rel
+    _use_binhost(cfg, pkgdir, binhost, how)
     rc, out = _emerge(
         emerge_binary,
         env,
@@ -304,3 +317,36 @@ def test_no_clash_keeps_remote_path_and_reuses_identical_file(
     rc, out = _emerge(emerge_binary, env, "-K", "-q", "--color=n", ATOM)
     assert rc == 0, out
     assert (root / "usr/share/p1362/value").read_text().strip() == "foo", out
+
+
+FROM_BINHOST = ("-g", "-K", "--color=n", "--binpkg-respect-use=n", ATOM)
+
+
+def test_a_clashing_download_is_saved_once(emerge_binary, tmp_path):
+    """The `pkg_pretend` pass and the merge ask for the same remote file: the
+    second one finds what the first saved under the new name."""
+    setup = _setup(tmp_path)
+    cfg, root, pkgdir, binhost, env = setup
+    _write_ebuild(tmp_path / "repo", extra="pkg_pretend() { :; }\n")
+    _publish_clash(emerge_binary, tmp_path, setup)
+    _use_binhost(cfg, pkgdir, binhost, "binrepo_location")
+    for _ in range(2):
+        rc, out = _emerge(emerge_binary, env, *FROM_BINHOST)
+        assert rc == 0, out
+        assert (root / "usr/share/p1362/value").read_text().strip() == "foo", out
+        assert len(list(pkgdir.rglob("*.gpkg.tar"))) == 2, out
+    _assert_index_vouches_for_files(pkgdir)
+
+
+def test_fetchonly_does_not_take_a_local_build_for_the_remote_one(emerge_binary, tmp_path):
+    setup = _setup(tmp_path)
+    cfg, _root, pkgdir, binhost, env = setup
+    local_rel, local_bytes = _publish_clash(emerge_binary, tmp_path, setup)
+    _use_binhost(cfg, pkgdir, binhost, "binrepo_location")
+    for _ in range(2):
+        rc, out = _emerge(emerge_binary, env, "-f", *FROM_BINHOST)
+        assert rc == 0, out
+        assert (pkgdir / local_rel).read_bytes() == local_bytes, out
+        saved = [p.read_bytes() for p in pkgdir.rglob("*.gpkg.tar")]
+        assert len(saved) == 2, out
+        assert (binhost / local_rel).read_bytes() in saved, out

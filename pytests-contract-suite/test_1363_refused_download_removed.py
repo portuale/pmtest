@@ -23,11 +23,16 @@ installed files and database.
 """
 
 import hashlib
+import io
 import os
 import shutil
 import subprocess
+import tarfile
+from pathlib import Path
 
 from conftest import write_repo_categories
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 CATEGORY = "dev-libs"
 PN = "p1363unsigned"
@@ -209,3 +214,60 @@ def test_verify_signature_false_download_is_kept_and_reinstalls_offline(
     rc, out = _emerge(emerge_binary, env, "-K", "-q", "--color=n", ATOM)
     assert rc == 0, out
     assert (root / "usr/share/p1363/value").read_text().strip() == "unsigned", out
+
+
+def _resign_without_image_signature(manifest, keyring):
+    records = [
+        line
+        for line in manifest.decode().splitlines()
+        if line.startswith("DATA ") and " image.tar.gz.sig " not in f"{line} "
+    ]
+    return subprocess.run(
+        ["gpg", "--homedir", str(keyring), "--batch", "--clearsign"]
+        + ["--pinentry-mode", "loopback", "--passphrase", "GentooTest"]
+        + ["--digest-algo", "SHA512", "--output", "-"],
+        input=("\n".join(records) + "\n").encode(),
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+def test_download_with_one_unsigned_member_is_not_left_for_dash_K(emerge_binary, tmp_path):
+    """The signed Manifest verifies, but the signature of the image is gone:
+    another refusal of the same policy, with other words."""
+    cfg, root, pkgdir, binhost, env = _setup(tmp_path)
+    keyring = tmp_path / "keyring"
+    shutil.copytree(FIXTURES / "helpers/gpg-keyring", keyring)
+    keyring.chmod(0o700)
+    env["BINPKG_GPG_VERIFY_GPG_HOME"] = str(keyring)
+    rel = "dev-libs/gpgsignedpkg/gpgsignedpkg-1.0-1.gpkg.tar"
+    stripped = binhost / rel
+    stripped.parent.mkdir(parents=True)
+    source = FIXTURES / "pkgdir/dev-libs/gpgsignedpkg-1.0.gpkg.tar"
+    with tarfile.open(source) as signed, tarfile.open(stripped, "w") as out:
+        for member in signed:
+            if member.name.endswith("image.tar.gz.sig"):
+                continue
+            data = signed.extractfile(member).read()
+            if member.name.endswith("/Manifest"):
+                data = _resign_without_image_signature(data, keyring)
+                member.size = len(data)
+            out.addfile(member, io.BytesIO(data))
+    body = stripped.read_bytes()
+    (binhost / "Packages").write_text(
+        "ARCH: amd64\nPACKAGES: 1\nTIMESTAMP: 1700000000\nVERSION: 0\n\n"
+        "BUILD_ID: 1\nCPV: dev-libs/gpgsignedpkg-1.0\nEAPI: 8\nKEYWORDS: amd64\n"
+        f"MD5: {hashlib.md5(body).hexdigest()}\nPATH: {rel}\n"
+        f"SIZE: {len(body)}\nSLOT: 0\n\n"
+    )
+    with (cfg / "etc/portage/make.conf").open("a") as f:
+        f.write(f'PORTAGE_BINHOST="file://{binhost}"\n')
+
+    rc, out = _emerge(
+        emerge_binary, env, "-g", "-K", "-v", "--color=n", "dev-libs/gpgsignedpkg"
+    )
+    assert rc != 0, out
+    assert "signature not found" in out, out
+    assert not (root / "var/db/pkg/dev-libs/gpgsignedpkg-1.0").exists(), out
+    assert _gpkgs(pkgdir) == [], out
+    assert not [s for s in _packages_stanzas(pkgdir) if s.get("PATH")], out
