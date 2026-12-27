@@ -39179,6 +39179,7 @@ def test_611a_masked_version_with_the_iuse_prints_the_all_masked_block(
         '!!! All ebuilds that could satisfy "dev-libs/r594xdep[r594flag]" have been masked.',
         "!!! One of the following masked packages is required to complete your request:",
         "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)",
+        "  It also needs USE +r594flag",
         "",
         '(dependency required by "dev-libs/r594xm-2::testrepo" [ebuild])',
         '(dependency required by "dev-libs/r594xtop-1::testrepo" [ebuild])',
@@ -39218,7 +39219,8 @@ _609_CHAIN = '(dependency required by "dev-libs/{top}-1::testrepo" [ebuild])\n(d
             "0/20",
             '!!! All ebuilds that could satisfy "dev-libs/r594xdep[r594flag]" have been masked.\n'
             "!!! One of the following masked packages is required to complete your request:\n"
-            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n",
+            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n"
+            "  It also needs USE +r594flag\n",
             "r594ha-2",
         ),
         (
@@ -39227,7 +39229,8 @@ _609_CHAIN = '(dependency required by "dev-libs/{top}-1::testrepo" [ebuild])\n(d
             "0/20",
             '!!! All ebuilds that could satisfy "dev-libs/r594xdep[r594flag]" have been masked.\n'
             "!!! One of the following masked packages is required to complete your request:\n"
-            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n",
+            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n"
+            "  It also needs USE +r594flag\n",
             "r594ha-2",
         ),
         (
@@ -39236,7 +39239,8 @@ _609_CHAIN = '(dependency required by "dev-libs/{top}-1::testrepo" [ebuild])\n(d
             "0/0",
             '!!! All ebuilds that could satisfy "dev-libs/r594xdep[r594flag]" have been masked.\n'
             "!!! One of the following masked packages is required to complete your request:\n"
-            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n",
+            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n"
+            "  It also needs USE +r594flag\n",
             "r594ha-2",
         ),
         (
@@ -39245,7 +39249,8 @@ _609_CHAIN = '(dependency required by "dev-libs/{top}-1::testrepo" [ebuild])\n(d
             "0/0",
             '!!! All ebuilds that could satisfy "dev-libs/r594xdep[r594flag]" have been masked.\n'
             "!!! One of the following masked packages is required to complete your request:\n"
-            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n",
+            "- dev-libs/r594xdep-2::testrepo (masked by: ~amd64 keyword)\n"
+            "  It also needs USE +r594flag\n",
             "r594em-2",
         ),
     ],

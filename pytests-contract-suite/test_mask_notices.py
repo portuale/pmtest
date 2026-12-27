@@ -43,7 +43,7 @@ def test_an_update_its_license_masks_is_named(
     "other",
     [
         {"LICENSE": "EVIL", "SLOT": "2"},
-        {"LICENSE": "EVIL", "KEYWORDS": "~x86"},
+        {"LICENSE": "EVIL", "KEYWORDS": "~amd64"},
         {"LICENSE": "GOOD"},
     ],
 )
