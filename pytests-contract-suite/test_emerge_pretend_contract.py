@@ -14266,7 +14266,7 @@ def test_package_properties_narrows_acceptance_for_one_package(emerge_binary, fi
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     assert result.stderr.strip() == _all_masked(
-        "dev-libs/interactivepkg", "dev-libs/interactivepkg-1.0::testrepo", "PROPERTIES"
+        "dev-libs/interactivepkg", "dev-libs/interactivepkg-1.0::testrepo", "interactive properties"
     )
 
 
@@ -14279,7 +14279,7 @@ def test_package_accept_restrict_narrows_acceptance_for_one_package(emerge_binar
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     assert result.stderr.strip() == _all_masked(
-        "dev-libs/restrictedpkg", "dev-libs/restrictedpkg-1.0::testrepo", "RESTRICT"
+        "dev-libs/restrictedpkg", "dev-libs/restrictedpkg-1.0::testrepo", "bindist in RESTRICT"
     )
 
 
