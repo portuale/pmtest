@@ -431,6 +431,7 @@ def pytest_sessionfinish(session, exitstatus):
     running this hook."""
     if hasattr(session.config, "workerinput"):
         return
+    session.config.stash[_SESSION] = session
     global _host_sentinel_before
     before = _host_sentinel_before
     _host_sentinel_before = None
@@ -455,14 +456,22 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = 1
 
 
+# The controller's session, for its exit status in `pytest_unconfigure`.
+_SESSION = pytest.StashKey()
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_unconfigure(config):
     """Leave no session scratch behind, including root-owned files from a
-    test that ran through sudo."""
+    test that ran through sudo. A failed run keeps it as evidence; the next
+    run with the same basetemp reclaims it."""
     if hasattr(config, "workerinput"):
         return
     basetemp = config.option.basetemp
-    if basetemp:
+    session = config.stash.get(_SESSION, None)
+    if basetemp and session is not None and session.exitstatus:
+        print(f"[pmtest] the run failed, its files are kept in {basetemp}")
+    elif basetemp:
         path = Path(basetemp)
         if path.resolve() != Path("/") and path.exists():
             shutil.rmtree(path, ignore_errors=True)
