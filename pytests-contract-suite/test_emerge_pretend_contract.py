@@ -4494,7 +4494,6 @@ def test_softened_build_time_cycle_reports_the_persisting_ring(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
-        + _ignored_runtime_warning([("dev-libs/sbrA-1.0", "dev-libs/sbrB-1.0")])
     )
 
 
@@ -4550,7 +4549,6 @@ def test_mixed_priority_cycle_prints_each_edge_portage_label(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
-        + _ignored_runtime_warning([("dev-libs/slopcyca-1.0", "dev-libs/slopcycb-1.0")])
     )
 
 
@@ -4620,9 +4618,8 @@ def test_circular_dep_grandparent_gated_cycle_bootstraps(
     `dev-libs/gpcyclec` — the top-level target and a "grandparent" of the
     cycle — build-depending on `dev-libs/gpcyclea[x]` with a hard USE-dep.
     The single flag that drops the gated arm still serializes the cycle:
-    the boot build, the middle, the consumer, then the definitive rebuild
-    (the hard USE-dep is satisfied by the definitive row, which carries the
-    declared USE). Four rows, rc 0, no `* Error: circular dependencies`.
+    the boot build, the middle, the definitive rebuild, then the consumer,
+    whose hard USE-dep only the definitive build satisfies. Four rows, rc 0, no `* Error: circular dependencies`.
     (Was: the grandparent conflict disqualified Portage's `Change USE:`
     suggestion, so only the generic advisory printed; Portage implements
     no bootstrap, so no Portage capture is owed here.)"""
@@ -4634,8 +4631,8 @@ def test_circular_dep_grandparent_gated_cycle_bootstraps(
     assert rust.stdout.splitlines() == [
         f"[ebuild  N     ] dev-libs/gpcyclea-1.0 to {root} USE=\"-x\"  (bootstrap: USE=\"-x\" temporary — will be rebuilt with the declared USE)",
         f"[ebuild  N     ] dev-libs/gpcycleb-1.0 to {root}",
-        f"[ebuild  N     ] dev-libs/gpcyclec-1.0 to {root}",
         f"[ebuild  N     ] dev-libs/gpcyclea-1.0 to {root} USE=\"x\" ",
+        f"[ebuild  N     ] dev-libs/gpcyclec-1.0 to {root}",
     ]
 
 
@@ -31144,7 +31141,6 @@ def test_278_printed_cycle_starts_where_portages_shortest_cycle_starts(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
-        + _ignored_runtime_warning([("virtual/u278make-0", "dev-util/u278make-1")])
     )
 
 
@@ -37370,7 +37366,6 @@ def test_517b_backtrack0_g216top_remainder_lists_flat_merge_rows_like_portage(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
-        + _ignored_runtime_warning([("dev-libs/g216mid-1.0", "dev-lang/g216comp-1.0")])
     )
 
 
@@ -37410,7 +37405,6 @@ def test_517b_backtrack0_ccd5a_remainder_nests_under_nomerge_like_portage(
         "\n"
         " * Note that circular dependencies can often be avoided by temporarily\n"
         " * disabling USE flags that trigger optional dependencies.\n"
-        + _ignored_runtime_warning([("virtual/ccd5v-1.6.0", "dev-libs/ccd5a-6.1.10.3")])
     )
 
 
