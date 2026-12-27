@@ -79,3 +79,25 @@ def test_keep_going_still_builds_what_a_failed_build_did_not_need(
     assert _installed(root, "p1398good-1"), out
     assert not _installed(root, "p1398bad-1"), out
     assert _installed(root, "p1398later-1"), out
+
+
+def test_a_running_build_that_lands_after_a_failure_removes_what_it_blocks(
+    emerge_binary, tmp_path
+):
+    """The blocker owner must not stay installed beside the package it blocks."""
+    root, env = _setup(tmp_path)
+    repo = tmp_path / "repo"
+    _ebuild(repo, "p1398old")
+    _ebuild(
+        repo,
+        "p1398owner",
+        body="src_compile() { sleep 3; }\n",
+        rdepend="!dev-libs/p1398old",
+    )
+    rc, out = _emerge(emerge_binary, env, "--oneshot", f"{CATEGORY}/p1398old")
+    assert rc == 0, out
+    rc, out = _emerge(emerge_binary, env, "--jobs=2", f"{CATEGORY}/p1398owner", BAD)
+    assert rc == 1, out
+    assert "Failed to emerge dev-libs/p1398bad-1" in out, out
+    assert _installed(root, "p1398owner-1"), out
+    assert not _installed(root, "p1398old-1"), out
