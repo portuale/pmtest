@@ -130,3 +130,16 @@ def test_without_the_flag_the_chain_stays_installed(emerge_binary, tmp_path, sol
     assert rows[0].startswith("[ebuild     U  ] dev-libs/a-2"), out
     for pkg in ("dev-libs/b-1", "dev-libs/c-1", "dev-libs/d-1"):
         assert pkg not in out, out
+
+
+@pytest.mark.parametrize("flag", [["--rebuild-if-new-ver=y"], []], ids=["rebuild", "plain"])
+def test_pubgrub_says_when_it_is_not_used(emerge_binary, tmp_path, flag):
+    run = subprocess.run(
+        [emerge_binary, "--pretend", "--solver=pubgrub", *flag, "--update", "@world"],
+        env=_env(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert ("--solver=pubgrub is not used" in run.stderr) == bool(flag), run.stderr
