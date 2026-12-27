@@ -173,3 +173,45 @@ def test_eapi8_still_exports_the_same_variables(ebuild_binary, tmp_path):
     for var in ALWAYS_EXPORTED:
         assert f"EXP {var}" in out, out
     assert "EXP MYENVD" in out, out
+
+
+def test_unwritable_extra_source_file_warns_and_phase_runs(ebuild_binary, tmp_path):
+    """A failed write of the EAPI 9 extra-source file must not silently leave
+    the PMS variables exported: portuale warns and the phase still runs."""
+    ebuild, env = _scenario(tmp_path, "9")
+    text = ebuild.read_text().replace(
+        "pkg_setup() {\n",
+        "pkg_setup() {\n\tmkdir -p \"${T}/.portage-ebuild-extra-source-unpack\" || die\n",
+    ) + '\nsrc_unpack() { echo ran > "${T}/unpack-ran"; }\n'
+    ebuild.write_text(text)
+    cache = (
+        tmp_path
+        / "repo/metadata/md5-cache"
+        / CATEGORY
+        / f"{NAME}-1"
+    )
+    cache.write_text(
+        cache.read_text().replace(
+            next(
+                line
+                for line in cache.read_text().splitlines()
+                if line.startswith("_md5_=")
+            ),
+            f"_md5_={hashlib.md5(text.encode()).hexdigest()}",
+        )
+    )
+    run = subprocess.run(
+        [str(ebuild_binary), str(ebuild), "unpack"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    out = run.stdout + run.stderr
+    assert run.returncode == 0, out
+    assert ".portage-ebuild-extra-source-unpack" in out, out
+    assert "keeping PMS variables exported" in out, out
+    marker = tmp_path / "pt/portage" / CATEGORY / f"{NAME}-1/temp/unpack-ran"
+    assert marker.read_text() == "ran\n", out
