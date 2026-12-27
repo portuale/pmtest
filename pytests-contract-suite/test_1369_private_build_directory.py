@@ -134,6 +134,7 @@ def test_demoted_build_user_can_work_in_the_private_directories(emerge_binary, t
         root, env = _write_demoted_scenario(base)
         run_env = {
             "PATH": env.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+            "EMERGE_LOG_DIR": env["EMERGE_LOG_DIR"],
             "HOME": str(base / "home"),
             "TMPDIR": str(base / "tmp"),
             "LANG": "C.UTF-8",

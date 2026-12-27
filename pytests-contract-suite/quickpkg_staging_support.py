@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -128,6 +129,7 @@ def setup(tmp_path: Path, name: str, body: str, make_conf_extra: str = ""):
 
     env = {
         "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+        "EMERGE_LOG_DIR": os.environ["EMERGE_LOG_DIR"],
         "HOME": str(tmp_path / "home"),
         "TMPDIR": str(tmp_path / "tmp"),
         "LANG": "C.UTF-8",

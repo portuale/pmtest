@@ -75,6 +75,9 @@ _BASETEMP = Path(_TMP_BASE) / "pytest-basetemp"
 # An empty `PORTAGE_LOGDIR` switches log placement off in both managers.
 # Set before `import corpus` so it stays out of every case identity.
 os.environ["PORTAGE_LOGDIR"] = ""
+# `emerge.log` goes to `/var/log` whatever `ROOT` is, so without this the
+# merges of the suite would enter the host's own history (`genlop`, `qlop`).
+os.environ["EMERGE_LOG_DIR"] = str(Path(_TMP_BASE) / "emerge-log")
 
 # Backlog #564: the contract suite hides the host's installed system
 # repos.conf (`/usr/share/portage/config/repos.conf`, which Portage
