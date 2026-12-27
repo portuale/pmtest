@@ -29,10 +29,11 @@ NAME = "p1388qa"
 ATOM = f"={CATEGORY}/{NAME}-1"
 
 
-def _write_ebuild(repo, configure_body):
+def _write_ebuild(repo, configure_body, prelude=""):
     pf = f"{NAME}-1"
     text = (
         f'EAPI=8\nDESCRIPTION="{pf}"\nSLOT="0"\nKEYWORDS="amd64"\n'
+        f'{prelude}'
         'S="${WORKDIR}"\n'
         f'src_configure() {{ {configure_body}; }}\n'
         'src_compile() { :; }\n'
@@ -55,7 +56,7 @@ def _write_ebuild(repo, configure_body):
     write_repo_categories(repo)
 
 
-def _scenario(tmp_path, configure_body):
+def _scenario(tmp_path, configure_body, prelude=""):
     repo = tmp_path / "repo"
     cfg = tmp_path / "cfg"
     root = tmp_path / "root"
@@ -84,7 +85,7 @@ def _scenario(tmp_path, configure_body):
         (tmp_path / name).mkdir()
     (root / "var/lib/portage").mkdir(parents=True)
     (root / "var/lib/portage/world").write_text("")
-    _write_ebuild(repo, configure_body)
+    _write_ebuild(repo, configure_body, prelude)
 
     env = dict(os.environ)
     env["PORTAGE_CONFIGROOT"] = str(cfg)
@@ -140,4 +141,23 @@ def test_non_matching_configure_warnings_are_silent(emerge_binary, tmp_path):
     assert rc == 0, out
     assert "QA Notice: Unrecognized configure options:" not in out, out
     assert "QA Notice: make jobserver unavailable:" not in out, out
+    assert (root / "usr/s/x").read_text() == "install\n", out
+
+
+def test_invalid_qa_configure_options_pattern_warns_and_build_continues(
+    emerge_binary, tmp_path
+):
+    """A QA_CONFIGURE_OPTIONS pattern Rust's regex refuses (Python look-ahead
+    is legal there) must not fail the install: warn, ignore the filter, and
+    still print the configure notice."""
+    root, env = _scenario(
+        tmp_path,
+        'echo "configure: WARNING: unrecognized options: --disable-zzz"',
+        prelude="QA_CONFIGURE_OPTIONS='^(?=.*--disable-zzz).*$'\n",
+    )
+    rc, out = _emerge(emerge_binary, env, ATOM)
+    assert rc == 0, out
+    assert "QA_CONFIGURE_OPTIONS" in out, out
+    assert "QA Notice: Unrecognized configure options:" in out, out
+    assert "--disable-zzz" in out, out
     assert (root / "usr/s/x").read_text() == "install\n", out

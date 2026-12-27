@@ -125,3 +125,24 @@ def test_a_valid_desktop_file_is_silent(emerge_binary, tmp_path):
     assert rc == 0, out
     assert "do not pass validation" not in out, out
     assert (root / "usr/share/applications/a.desktop").is_file(), out
+
+
+def test_invalid_qa_desktop_file_pattern_warns_and_build_continues(
+    emerge_binary, tmp_path
+):
+    """A QA_DESKTOP_FILE pattern Rust's regex refuses (Python look-ahead is
+    legal there) must not fail the install: warn, ignore the filter, and
+    still validate the desktop file."""
+    root, env = _scenario(
+        tmp_path,
+        "p1389look",
+        "QA_DESKTOP_FILE='^(?=.*a).*$'\n" + INVALID_BODY,
+    )
+    rc, out = _emerge(emerge_binary, env, f"={CATEGORY}/p1389look-1")
+    assert rc == 0, out
+    assert "QA_DESKTOP_FILE" in out, out
+    assert ".desktop files" in out, out
+    assert "do not pass validation" in out, out
+    assert 'value "Nonsense" for key "Type"' in out, out
+    desk = root / "usr/share/applications/a.desktop"
+    assert desk.is_file(), out
