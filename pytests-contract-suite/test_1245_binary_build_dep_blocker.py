@@ -98,7 +98,8 @@ def test_a_binary_runtime_blocker_still_applies(emerge_binary, tmp_path, solver)
 @pytest.mark.parametrize("solver", [[], ["--solver=pubgrub"]], ids=["default", "pubgrub"])
 def test_a_source_build_depend_blocker_still_applies(emerge_binary, tmp_path, solver):
     """Control: a source build needs its `DEPEND`; the blocker is not optional."""
-    _, env = _scenario_with_x(emerge_binary, tmp_path, "DEPEND")
+    root, env = _scenario_with_x(emerge_binary, tmp_path, "DEPEND")
+    env["PORTAGE_RUNNING_ROOT"] = str(root)
     rc, out = _emerge(
         emerge_binary,
         env,

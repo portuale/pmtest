@@ -56,7 +56,9 @@ class Playground:
         world=(),
         profile=None,
         config=None,
+        host=None,
     ):
+        """`host`: what the running root has, when it is not the target root."""
         self.emerge = str(emerge)
         self.base = tmp_path
         self.root = tmp_path / "root"
@@ -66,13 +68,17 @@ class Playground:
         self._write_config(profile or {}, config or {})
         _write(self.root / "var/lib/portage/world", "".join(f"{a}\n" for a in world))
         for number, (cpv, metadata) in enumerate((installed or {}).items(), 1):
-            self._install(cpv, metadata, number)
+            self._install(self.root, cpv, metadata, number)
+        self.host = self.root if host is None else tmp_path / "host"
+        for number, (cpv, metadata) in enumerate((host or {}).items(), 1):
+            self._install(self.host, cpv, metadata, number)
+        (self.host / "var/db/pkg").mkdir(parents=True, exist_ok=True)
         self._write_binaries(binaries or {})
         self.env = dict(
             os.environ,
             PORTAGE_CONFIGROOT=str(tmp_path / "cfg"),
             ROOT=str(self.root),
-            PORTAGE_RUNNING_ROOT=str(self.root),
+            PORTAGE_RUNNING_ROOT=str(self.host),
             NOCOLOR="yes",
         )
         for name in ("EMERGE_DEFAULT_OPTS", "PORTAGE_BINHOST", "FEATURES", "USE"):
@@ -130,7 +136,7 @@ class Playground:
         for name, text in config.items():
             _write(self.config_dir / name, f"{text}\n")
 
-    def _install(self, cpv, metadata, counter):
+    def _install(self, root, cpv, metadata, counter):
         category, _, pf, repo = _split(cpv)
         values = {
             **_DEFAULTS,
@@ -144,7 +150,7 @@ class Playground:
             **metadata,
         }
         for key, value in values.items():
-            _write(self.root / "var/db/pkg" / category / pf / key, f"{value}\n")
+            _write(root / "var/db/pkg" / category / pf / key, f"{value}\n")
 
     def _write_binaries(self, binaries):
         stanzas = [f"PACKAGES: {len(binaries)}\nTIMESTAMP: 1\nVERSION: 0\n"]

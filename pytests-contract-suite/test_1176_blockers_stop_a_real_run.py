@@ -177,6 +177,7 @@ def test_buildpkgonly_refuses_a_build_time_blocker(emerge_binary, tmp_path):
     """A run that only builds is refused for a blocker of the build itself."""
     ebuilds = [("app", "1", {"DEPEND": "!!c/p1176old"}), ("old", "1", {})]
     root, env = _setup(emerge_binary, tmp_path, ebuilds, ["old-1"], ["old"])
+    env["PORTAGE_RUNNING_ROOT"] = str(root)
     before = _state(root)
     rc, out = _emerge(emerge_binary, env, "--buildpkgonly", APP)
     assert rc == 1, out
