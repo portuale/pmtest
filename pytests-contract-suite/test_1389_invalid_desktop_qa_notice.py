@@ -91,6 +91,7 @@ def _scenario(tmp_path, pn, body):
     env.pop("EMERGE_DEFAULT_OPTS", None)
     env.pop("PORTAGE_BINHOST", None)
     env.pop("FEATURES", None)
+    env.pop("XDG_DATA_DIRS", None)
     return root, env
 
 
