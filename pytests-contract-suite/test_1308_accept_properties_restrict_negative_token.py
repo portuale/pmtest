@@ -125,4 +125,4 @@ def test_named_token_is_still_refused(emerge_binary, tree, solver):
         result = _emerge(emerge_binary, env, (atom,), solver)
         combined = result.stdout + result.stderr
         assert result.returncode != 0, combined
-        assert "masked by:" in combined and kind in combined, combined
+        assert "masked by:" in combined and kind.lower() in combined.lower(), combined

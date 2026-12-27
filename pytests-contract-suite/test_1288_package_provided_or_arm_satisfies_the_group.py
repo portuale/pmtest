@@ -103,10 +103,6 @@ def test_provided_arm_not_in_the_tree_satisfies_the_group(emerge_binary, tmp_pat
     assert "app/a-1" not in rows, out
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="--solver=pubgrub ignores package.provided (plain and || arms) in solver_bridge.rs, outside the R1 lane",
-)
 def test_pubgrub_honours_a_provided_or_arm(emerge_binary, tmp_path):
     repo, _root, env = _scenario(tmp_path, provided=("app/b-1",))
     for name in "abc":
