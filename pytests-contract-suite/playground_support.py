@@ -106,10 +106,13 @@ class Playground:
         )
 
     def _write_ebuild(self, cpv, metadata):
+        """`functions` holds the phase functions, for a test that merges."""
         category, package, pf, repo = _split(cpv)
+        functions = metadata.pop("functions", "")
         text = f'EAPI={metadata["EAPI"]}\nDESCRIPTION="{pf}"\n' + "".join(
             f'{key}="{value}"\n' for key, value in metadata.items() if key != "EAPI"
         )
+        text += functions
         _write(self.repo(repo) / category / package / f"{pf}.ebuild", text)
         cache = {"DEFINED_PHASES": "-", "DESCRIPTION": pf, **metadata}
         cache["_md5_"] = hashlib.md5(text.encode()).hexdigest()
