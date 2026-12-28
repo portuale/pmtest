@@ -6,6 +6,8 @@ from `_sets/__init__.py`: a set of `sets.conf` and a file in
 Anything that decides what to keep stops when it cannot read a set.
 """
 
+import os
+
 import pytest
 
 from small_world_support import SmallWorld
@@ -114,3 +116,36 @@ def test_depclean_stops_at_a_missing_set(world):
     run = world.run("--depclean")
     assert run.returncode == 1, run.stdout + run.stderr
     assert "set 'gone' not found" in run.stderr
+
+
+REMOVE_OR_BREAK = pytest.mark.parametrize(
+    "args", [["--depclean"], ["--oneshot", ">=app-misc/a-2"]], ids=["depclean", "oneshot"]
+)
+
+
+@REMOVE_OR_BREAK
+def test_a_set_that_names_a_missing_one_stops_the_run(world, args):
+    """The packages `@mine` lists after `@gone` would lose their protection."""
+    sets = world.cfg / "etc/portage/sets"
+    sets.mkdir(parents=True, exist_ok=True)
+    (sets / "mine").write_text("@gone\napp-misc/b\n")
+    _select(world, sets="@mine\n")
+    run = world.run(*args)
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "set 'mine' names a set that does not exist: 'gone'" in run.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+@REMOVE_OR_BREAK
+@pytest.mark.parametrize("hidden", ["sets", "sets.conf"])
+def test_a_set_defined_where_nobody_can_look_stops_the_run(world, args, hidden):
+    _define(world, "file" if hidden == "sets" else "conf")
+    _select(world, sets="@mine\n")
+    path = world.cfg / "etc/portage" / hidden
+    path.chmod(0)
+    try:
+        run = world.run(*args)
+    finally:
+        path.chmod(0o755)
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert str(path) in run.stderr and "Permission denied" in run.stderr, run.stderr

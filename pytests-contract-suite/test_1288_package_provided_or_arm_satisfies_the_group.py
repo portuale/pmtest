@@ -120,6 +120,47 @@ def test_pubgrub_honours_a_provided_or_arm(emerge_binary, tmp_path):
     assert "app/a-1" not in rows, out
 
 
+
+@pytest.mark.parametrize("solver", ["portage", "pubgrub"])
+@pytest.mark.parametrize("flag, planned", [("on", []), ("off", ["app/a-1"])])
+def test_a_provided_arm_behind_a_flag(emerge_binary, tmp_path, solver, flag, planned):
+    repo, _root, env = _scenario(tmp_path, provided=("app/b-1",))
+    for name in "abc":
+        _ebuild(repo, f"app/{name}")
+    _ebuild(repo, "app/p", "|| ( on? ( app/b ) app/a )")
+    ebuild = repo / "app/p/p-1.ebuild"
+    default = "+on" if flag == "on" else "on"
+    ebuild.write_text(ebuild.read_text() + f'IUSE="{default}"\n')
+    write_repo_categories(repo)
+    run = subprocess.run(
+        [str(emerge_binary), "--pretend", f"--solver={solver}", "app/p"],
+        capture_output=True, text=True, check=False, env=env, timeout=120,
+    )
+    out = run.stdout + run.stderr
+    assert run.returncode == 0, out
+    rows = [line for line in run.stdout.splitlines() if line.startswith("[")]
+    assert [c for c in ("app/a-1", "app/b-1") if any(c in r for r in rows)] == planned, out
+
+
+@pytest.mark.parametrize("solver", ["portage", "pubgrub"])
+@pytest.mark.parametrize("dep", ["on? ( app/b ) app/a", "app/a on? ( app/b )"])
+def test_an_arm_that_is_switched_off_satisfies_nothing(emerge_binary, tmp_path, solver, dep):
+    """PMS 8.2.3: the group is met by one of the arms that apply."""
+    repo, _root, env = _scenario(tmp_path, provided=())
+    for name in "ab":
+        _ebuild(repo, f"app/{name}")
+    _ebuild(repo, "app/p", f"|| ( {dep} )")
+    ebuild = repo / "app/p/p-1.ebuild"
+    ebuild.write_text(ebuild.read_text() + 'IUSE="on"\n')
+    write_repo_categories(repo)
+    run = subprocess.run(
+        [str(emerge_binary), "--pretend", f"--solver={solver}", "app/p"],
+        capture_output=True, text=True, check=False, env=env, timeout=120,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "app/a-1" in run.stdout and "app/b-1" not in run.stdout
+
+
 def _installed(root, cpv, rdepend=""):
     category, package_version = cpv.split("/")
     package, version = package_version.rsplit("-", 1)

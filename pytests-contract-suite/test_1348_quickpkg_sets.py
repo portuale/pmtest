@@ -18,6 +18,7 @@ from quickpkg_staging_support import (
     cleanup,
     collect_sestante_pkgdir,
     ok,
+    run,
     setup,
 )
 
@@ -79,5 +80,19 @@ def test_plain_atom_still_packs_without_a_set(tmp_path, emerge_binary):
     try:
         out = ok(sc, [sc.sestante, "quickpkg", sc.atom])
         _assert_packed(sc, out)
+    finally:
+        cleanup(sc)
+
+
+def test_a_missing_set_does_not_stop_the_other_arguments(tmp_path, emerge_binary):
+    """The package is built, the set is named, and the status tells of it."""
+    sc = _setup(tmp_path)
+    try:
+        rc, out = run(sc, [sc.sestante, "quickpkg", "@gone", sc.atom])
+        assert rc == 1, out
+        assert "set 'gone' not found; skipping @gone" in out, out
+        _assert_packed(sc, out)
+        rc, out = run(sc, [sc.sestante, "quickpkg", "@gone"])
+        assert rc == 1, out
     finally:
         cleanup(sc)

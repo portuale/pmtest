@@ -350,3 +350,8 @@ def test_fetchonly_does_not_take_a_local_build_for_the_remote_one(emerge_binary,
         saved = [p.read_bytes() for p in pkgdir.rglob("*.gpkg.tar")]
         assert len(saved) == 2, out
         assert (binhost / local_rel).read_bytes() in saved, out
+    # The saved download is still found when its first name is free again.
+    (pkgdir / local_rel).unlink()
+    rc, out = _emerge(emerge_binary, env, "-f", *FROM_BINHOST)
+    assert rc == 0, out
+    assert len(list(pkgdir.rglob("*.gpkg.tar"))) == 1, out

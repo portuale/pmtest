@@ -93,3 +93,34 @@ def test_the_set_of_a_request_is_named(tmp_path, emerge_binary):
     assert found[f"(dev-libs/b-1:0/0::test, {PLANNED})"] == [
         "dev-libs/b required by @selected"
     ]
+
+
+@pytest.mark.parametrize("solver", ["portage", "pubgrub"])
+def test_an_alternative_not_taken_needs_nothing(tmp_path, emerge_binary, solver):
+    either = {"RDEPEND": "|| ( dev-libs/z dev-libs/b )"}
+    world = Playground(
+        tmp_path,
+        emerge_binary,
+        ebuilds={**EBUILDS, "dev-libs/p-1": either, "dev-libs/z-1": {}},
+    )
+    requests = ["dev-libs/z", "dev-libs/a", "dev-libs/d", "dev-libs/p"]
+    run = world.run(f"--solver={solver}", *requests)
+    assert run.returncode == 1
+    needed = _pulled_in_by(run.stderr)[f"(dev-libs/b-1:0/0::test, {PLANNED})"]
+    assert needed == [f"dev-libs/b required by (dev-libs/d-1:0/0::test, {PLANNED})"]
+
+
+def test_an_installed_parent_the_plan_keeps_is_named(tmp_path, emerge_binary):
+    parent = {"RDEPEND": "dev-libs/b"}
+    world = Playground(
+        tmp_path,
+        emerge_binary,
+        ebuilds=EBUILDS,
+        installed={"dev-libs/b-1": {}, "dev-libs/d-1": parent},
+        world=["dev-libs/d"],
+    )
+    for request in (["dev-libs/c"], ["-u", "dev-libs/d", "dev-libs/c"]):
+        run = world.run(*request)
+        assert run.returncode == 1, run.stdout
+        named = [line for line in run.stderr.splitlines() if "dev-libs/d-1" in line]
+        assert len(named) == 1, run.stderr
