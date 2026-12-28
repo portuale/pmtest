@@ -90,6 +90,23 @@ def test_build_directory_and_workdir_are_private(emerge_binary, tmp_path, solver
     assert modes == "700 700", out
 
 
+@pytest.mark.parametrize(
+    "value,mode,warns",
+    [("0750", "750 750", False), ("private", "700 700", True)],
+    ids=["set", "no-mode"],
+)
+def test_the_configured_mode_is_used(emerge_binary, tmp_path, value, mode, warns):
+    """`PORTAGE_WORKDIR_MODE` (make.conf(5)) is the user's own choice; a value
+    that is no octal mode falls back to 0700 and is reported."""
+    root, env = _scenario(tmp_path)
+    env["PORTAGE_WORKDIR_MODE"] = value
+    _write_ebuild(tmp_path / "repo", BODY, "install")
+    rc, out = _emerge(emerge_binary, env, "--oneshot", ATOM)
+    assert rc == 0, out
+    assert (root / "usr/share" / NAME / "modes").read_text().strip() == mode, out
+    assert ("PORTAGE_WORKDIR_MODE" in out) is warns, out
+
+
 def _sudo():
     sudo = shutil.which("sudo")
     if sudo is None:

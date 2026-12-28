@@ -212,3 +212,25 @@ def test_a_complete_download_leaves_no_partial_and_is_reused(
         rc2, out2 = _emerge(emerge_binary, env, ATOM)
         assert rc2 == 0, out2
         assert requests == [], requests
+
+
+def test_a_complete_leftover_download_is_used_without_the_network(
+    emerge_binary, tmp_path
+):
+    """A run stopped between the last byte and the rename leaves a complete
+    `.__download__`: it verifies, so nothing is fetched again. One wrong byte
+    and the whole file is fetched."""
+    with _serve(BIG) as (url, state, requests):
+        state["cut"] = False
+        for case, leftover, fetches in (
+            ("good", BIG, 0),
+            ("bad", b"x" + BIG[1:], 1),
+        ):
+            base = tmp_path / case
+            root, env = _setup(base, url)
+            (base / "dist" / f"{DISTFILE}.__download__").write_bytes(leftover)
+            requests.clear()
+            rc, out = _emerge(emerge_binary, env, ATOM)
+            assert rc == 0, out
+            assert len(requests) == fetches, (case, requests, out)
+            assert (root / "usr/share/t1381" / DISTFILE).read_bytes() == BIG
