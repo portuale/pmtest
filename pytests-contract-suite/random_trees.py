@@ -137,10 +137,10 @@ def _unmet(plan, tree, installed, roots, host=None):
         flag = re.search(r'USE="[^"]*(?<!-)foo', row[4]) is not None
         place = builders if re.search(r" to \S+/host( |$)", row[4]) else after
         place[name] = (version, tree[name, version].get("RDEPEND", "").split(), flag)
-    orphaned = _needed(roots, installed, tree) - _needed(roots, after, tree)
+    needed = _needed(roots, after, tree)
     for name, (version, atoms, _) in after.items():
-        # A package that only replaced packages needed may break, if the plan says so.
-        if name in orphaned and f"\n  dev-libs/{name}-{version}: its dependency" in plan:
+        # A package that nothing needs may break, if the plan says so.
+        if name not in needed and f"\n  dev-libs/{name}-{version}: its dependency" in plan:
             continue
         for atom in atoms:
             if not met(atom, after):

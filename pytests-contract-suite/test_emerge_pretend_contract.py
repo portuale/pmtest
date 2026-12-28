@@ -92,14 +92,14 @@ CASES = [
         1,
     ),
     (
-        "an installed pin outside the world refuses an explicit upgrade (#1457)",
+        "an installed pin no set needs does not refuse an explicit upgrade (#1472)",
         ["--pretend", "=dev-libs/paired-2.0"],
-        1,
+        0,
     ),
     (
-        "an installed pin outside the world refuses a dependency on the new version (#1457)",
+        "an installed pin no set needs does not refuse a dependency on the new version (#1472)",
         ["--pretend", "dev-libs/needer"],
-        1,
+        0,
     ),
     (
         "the needer/othermod triangle reports the installed-instance conflict (#57, #62: rc 1 like Portage)",
@@ -112,17 +112,17 @@ CASES = [
         1,
     ),
     (
-        "an installed pin refuses one of two requests (#1457)",
+        "an installed pin no set needs refuses neither of two requests (#1472)",
         ["--pretend", "dev-libs/plainuser", "dev-libs/needer"],
-        1,
+        0,
     ),
     (
-        "an installed pin refuses one of two requests, argv reversed (#1457)",
+        "an installed pin no set needs refuses neither of two requests, argv reversed (#1472)",
         ["--pretend", "dev-libs/needer", "dev-libs/plainuser"],
-        1,
+        0,
     ),
     (
-        "an installed pin outside the world holds a plain update (#1457)",
+        "an installed pin no set needs does not hold a plain update (#1472)",
         ["--pretend", "--update", "dev-libs/paired"],
         0,
     ),
@@ -10315,22 +10315,22 @@ def _abk0_worldb_root(tmp_path):
 def test_autounmask_use_backtrack_installed_bound_outside_the_world(
     emerge_binary, fixture_env
 ):
-    """Installed `abk0b-1` needs `<abk0a-3` and is not in @world. `abk0a-3` would
-    leave it unmet, so the plan takes `abk0a-2`, names abk0b, and asks for the USE
-    flags `abk0a-2` needs (charter property 1, #1457; before it, and in Portage,
-    #205, the plan took `abk0a-3`). The same plan as with abk0b in @world:
+    """Installed `abk0b-1` needs `<abk0a-3` and no set needs it, so it holds
+    nothing: the plan takes `abk0a-3`, names abk0b and asks for the USE flags
+    (charter property 1, #1472; #1457 to 2026-12-28 took `abk0a-2`). With abk0b
+    in @world it takes the older one:
     `test_autounmask_use_backtrack_world_bound_falls_back_to_the_older`."""
     args = ["--pretend", "--autounmask-backtrack=y", "--backtrack=2", "dev-libs/abk0d"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     root = fixture_env["ROOT"]
     assert rust.returncode == 1
     assert [ln for ln in rust.stdout.splitlines() if ln.startswith("[")] == [
-        f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {root} USE="x* y*" ',
-        f"[ebuild     U  ] dev-libs/abk0a-2 [1] to {root}",
+        f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {root} USE="x*" ',
+        f"[ebuild     U  ] dev-libs/abk0a-3 [1] to {root}",
         f"[ebuild  N     ] dev-libs/abk0d-1 to {root}",
     ]
-    assert "    by:    dev-libs/abk0b-1 (installed)\n" in rust.stdout
-    assert ">=dev-libs/abk0c-1 x y\n" in rust.stderr
+    assert "  dev-libs/abk0b-1: its dependency <dev-libs/abk0a-3 is not satisfied by dev-libs/abk0a-3\n" in rust.stdout
+    assert ">=dev-libs/abk0c-1 x\n" in rust.stderr
 
 
 def test_autounmask_use_backtrack_world_bound_falls_back_to_the_older(
@@ -15557,7 +15557,15 @@ def test_upstream_complete_graph_pg01_pins_mergelists(emerge_binary, fixture_env
         got = _run([str(emerge_binary)], ["--pretend", *args], env)
         assert got.returncode == 0, args
         assert got.stderr == "", args
-        assert got.stdout.splitlines() == rows, args
+        lines = got.stdout.splitlines()
+        assert lines[: len(rows)] == rows, args
+        # #1472: the installed consumer no set needs is named. Without a
+        # world (`--ignore-world`) nothing is judged.
+        if "--ignore-world" in args:
+            assert lines == rows, args
+        else:
+            named = "dev-libs/cgp0q-4.8.2" if args[-1] == "dev-libs/cgp0x" else "dev-libs/cgp1a-1"
+            assert f"  {named}: its dependency " in got.stdout, args
 
 
 def test_ignore_world_merges_only_the_arg_on_an_eapi_8_tree(
@@ -21890,45 +21898,44 @@ def test_611e_autounmask_block_prints_before_the_masked_block(
         assert use < got.stderr.index("backtracking has terminated early") < masked, got.stderr
 
 
-def test_installed_pin_outside_the_world_holds_a_plain_update(emerge_binary, fixture_env):
-    """dev-libs/keeper-1.0 (installed, not in @world) needs `=dev-libs/paired-1.0`,
-    and so does its ebuild. `--update dev-libs/paired` would leave it unmet, so
-    1.0 stays and the plan names keeper and says how to let the update through.
-    Charter property 1: "The hold is the only option, even when the user asked for
-    the upgrade". (Portage upgrades and breaks keeper; portuale did the same until
-    #1457.)"""
+def _assert_moved_past_keeper(run, root, *merged):
+    """rc 0, `paired-2.0` and `merged` are planned and dev-libs/keeper-1.0 is named."""
+    assert run.returncode == 0, run.stderr
+    rows = [ln for ln in run.stdout.splitlines() if ln.startswith("[ebuild")]
+    assert rows == [
+        f"[ebuild     U  ] dev-libs/paired-2.0 [1.0] to {root}",
+        *(f"[ebuild  N     ] {cpv} to {root}" for cpv in merged),
+    ], run.stdout
+    assert "  dev-libs/keeper-1.0: its dependency =dev-libs/paired-1.0 is not satisfied by dev-libs/paired-2.0\n" in run.stdout
+    assert "`emerge --depclean`" in run.stdout
+
+
+def test_installed_pin_no_set_needs_does_not_hold_a_plain_update(emerge_binary, fixture_env):
+    """dev-libs/keeper-1.0 (installed, in no set) needs `=dev-libs/paired-1.0`,
+    and so does its ebuild. A depclean would remove it, so it holds nothing:
+    `--update dev-libs/paired` takes 2.0 and names it (charter property 1,
+    #1472; #1457 to 2026-12-28 kept 1.0)."""
     rust = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/paired"], fixture_env)
-    assert rust.returncode == 0
-    assert "[ebuild" not in rust.stdout
-    assert "    needs: =dev-libs/paired-1.0\n    by:    dev-libs/keeper-1.0 (installed)\n" in rust.stdout
-    assert "  To let it move: emerge --unmerge dev-libs/keeper\n" in rust.stdout
+    _assert_moved_past_keeper(rust, fixture_env["ROOT"])
 
 
-def _refused_for_keeper(run, wanted):
-    """The run stops and says that `wanted` would leave dev-libs/keeper-1.0 unmet."""
-    assert run.returncode == 1
-    assert run.stdout == ""
-    assert run.stderr == (
-        f"!!! Cannot install {wanted} without leaving dev-libs/keeper-1.0 unsatisfied: it needs the installed\n"
-        f"!!! dev-libs/paired and {wanted} asks for another version.\n"
-        f"!!! Unmerge dev-libs/keeper-1.0 to allow the move, or drop {wanted} from the request.\n"
-    )
 
 
-def test_installed_pin_outside_the_world_refuses_an_explicit_upgrade(emerge_binary, fixture_env):
-    """The same pin when the request names the new version: the hold stays and the
-    request is refused (charter property 1, #1457)."""
+
+def test_installed_pin_no_set_needs_does_not_refuse_an_explicit_upgrade(emerge_binary, fixture_env):
+    """The same pin when the request names the new version (charter property 1,
+    #1472)."""
     rust = _run([str(emerge_binary)], ["--pretend", "=dev-libs/paired-2.0"], fixture_env)
-    _refused_for_keeper(rust, "=dev-libs/paired-2.0")
+    _assert_moved_past_keeper(rust, fixture_env["ROOT"])
 
 
-def test_installed_pin_outside_the_world_refuses_a_dependency_on_the_new_version(
+def test_installed_pin_no_set_needs_does_not_refuse_a_dependency_on_the_new_version(
     emerge_binary, fixture_env
 ):
     """The same pin when a requested package needs `>=dev-libs/paired-2.0`
-    (charter property 1, #1457)."""
+    (charter property 1, #1472)."""
     rust = _run([str(emerge_binary)], ["--pretend", "dev-libs/needer"], fixture_env)
-    _refused_for_keeper(rust, "dev-libs/needer-1.0")
+    _assert_moved_past_keeper(rust, fixture_env["ROOT"], "dev-libs/needer-1.0")
 
 
 @pytest.mark.parametrize("reversed_argv", [False, True], ids=["needer-first", "othermod-first"])
@@ -21984,15 +21991,16 @@ def test_needer_othermod_triangle_reports_the_installed_instance_conflict(
 
 
 @pytest.mark.parametrize("reversed_argv", [False, True], ids=["plainuser-first", "needer-first"])
-def test_installed_pin_refuses_one_of_two_requests(emerge_binary, fixture_env, reversed_argv):
+def test_installed_pin_no_set_needs_refuses_neither_of_two_requests(emerge_binary, fixture_env, reversed_argv):
     """`dev-libs/plainuser` accepts any `dev-libs/paired`, `dev-libs/needer` needs
-    2.0: 2.0 suits both, but the installed keeper needs 1.0. The refusal names
-    needer alone, in both argv orders (charter property 1, #1457)."""
+    2.0: 2.0 suits both, and no set needs the installed keeper (charter property
+    1, #1472)."""
     names = ["dev-libs/plainuser", "dev-libs/needer"]
     if reversed_argv:
         names.reverse()
     rust = _run([str(emerge_binary)], ["--pretend", *names], fixture_env)
-    _refused_for_keeper(rust, "dev-libs/needer-1.0")
+    merged = [f"{name}-1.0" for name in names]
+    _assert_moved_past_keeper(rust, fixture_env["ROOT"], *merged)
 
 
 def test_keeper_reachable_pin_breaks_an_explicit_upgrade_and_reports_it(
@@ -38297,21 +38305,20 @@ def test_647_multi_version_virtual_feeds_the_plain_consumer_arm(
     ), got.stdout
 
 
-def test_650_bare_request_holds_the_provider_for_an_installed_binding(emerge_binary, fixture_env):
-    """`emerge -pv dev-libs/p650prov` (no `--update`): 5.44.0 is visible, but the
-    installed `p650holder` needs `dev-libs/p650prov:0/5.42` and has no version for
-    another sub-slot, so 5.42.2 is reinstalled and the plan names the holder
-    (charter property 1). Before #1457, and in Portage, 5.44.0 was merged and the
-    holder left unmet. Neither virtual changes either way (#650, #657)."""
+def test_650_bare_request_passes_an_installed_binding_no_set_needs(emerge_binary, fixture_env):
+    """`emerge -pv dev-libs/p650prov` (no `--update`): the installed `p650holder`
+    needs `dev-libs/p650prov:0/5.42` and has no version for another sub-slot, but
+    no set needs it: 5.44.0 is merged and the holder named (charter property 1,
+    #1472; #1457 to 2026-12-28 reinstalled 5.42.2)."""
     root = fixture_env["ROOT"]
     got = _run([str(emerge_binary)], ["--pretend", "--verbose", "dev-libs/p650prov"], fixture_env)
     assert got.returncode == 0, got.stdout
     rows = [ln.removesuffix(" 0 KiB") for ln in got.stdout.splitlines() if ln.startswith("[ebuild")]
     assert rows == [
         # `strip_zero_size_suffix` keeps one space after a closing quote.
-        f'[ebuild   R    ] dev-libs/p650prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
+        f'[ebuild     U  ] dev-libs/p650prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo] to {root} USE="-minimal%" ',
     ], got.stdout
-    assert "    needs: dev-libs/p650prov:0/5.42\n    by:    dev-perl/p650holder-1 (installed)\n" in got.stdout
+    assert "  dev-perl/p650holder-1: its dependency dev-libs/p650prov:0/5.42 is not satisfied by dev-libs/p650prov-5.44.0\n" in got.stdout
 
 
 def test_650_skipped_transient_holder_holds_the_installed_binding(
@@ -38370,90 +38377,29 @@ def test_650_skipped_transient_holder_holds_the_installed_binding(
     ], got.stdout
 
 
-def test_651_bare_request_with_transient_merging_seeds_the_fall_through(
+def test_651_bare_request_passes_the_holders_no_set_needs(
     emerge_binary, fixture_env
 ):
-    """Since #1457 the provider stays: the installed `p656hold1..3` need
-    `=p651prov-5.42*`, have no version that accepts 5.44 and stay installed
-    (charter property 1). The skip block names them. Older text follows.
-
-    #698 SUPERSEDES the R+skip posture below (charter, not Portage): both
-    kept virtuals have a route to 5.44 (`enc` 3.240.0, `th` 3.520.0 accept
-    `=p651prov-5.44*`), so they upgrade with the provider and nothing is
-    withheld: three `U` rows, no skip block. The text that follows records
-    the Portage 3.0.83 behaviour this used to pin (still the hint).
-
-    #656 leg (a) (the former #651 N1 guard leg, same argv): `emerge -pv
-    dev-libs/p651prov` (no `--update`). The enforcement-open gate files the
-    kept virtuals' `||` conflict when installed, tree-present
-    `=p651prov-5.42*` requirers carry the pin (the three `p656hold` twins
-    plus the background holders; the treeless `p651pin` is now named in the
-    stale-binding NOTE, owner decision Q2(b), #768), so the bare transient no longer merges: one row (`R`
-    prov 5.42.2), both virtuals kept-silent, no fall-through, the skip
-    WARNING block, `Total: 1 package (1 reinstall)`, rc 0. The old
-    U-posture pin (N enccore + N thcore + U prov, no skip) died with the
-    product change under it -- the Task-3 Rust re-pin precedent
-    (`bare_request_with_transient_merging_seeds_the_fall_through` in
-    `crates/portage-repo/src/tests/tests_p651.rs`, same world+request,
-    same R result).
-
-    Oracle: the bed ground truth (L0 `l0-20261104T163402Z` real
-    `dev-lang_perl.txt`: R 5.42.2 + skip WARNING, Total 1 vs the old
-    U+2N Total 3). The P2 playground render attempt
-    (`LLM/evidence/2026-11-04-656/probe656_oracle.py`: N1 + three
-    installed `=5.42*` holders, bare request: `SUCCESS True`,
-    `MERGELIST ['dev-lang/perl-5.42.2']`, reinstall, NO skip) proves the
-    hermetic holder set does not render the skip, so the skip BLOCK is
-    bed-oracled while the mergelist matches P2 and H0
-    (`LLM/evidence/2026-11-04-656/probe656h_oracle.py`: N1 + three
-    installed+tree holders, same `['dev-lang/perl-5.42.2']`). S0
-    novel-demoter refutation stands (`LLM/evidence/2026-11-03-649/`
-    REPORT §6; N1/N2 `['dev-lang/perl-5.42.2']`). The C1 expectations and
-    oracle_210 are byte-identical and untouched (their own pins stay
-    green; nothing re-pinned here).
-    MUST NOT be `@world --update --deep`: the M4/M5b shapes upgrade the
-    virtual instead of holding the binding (the not-the-cell boundary
-    pinned by the Rust `-uD` tests in `tests_p647.rs`).
-    Deliberately unasserted: the backtrack counter (the #572 feed-vs-inline
-    precedent is 1/20 vs 0/20; the merge list is identical either way)."""
+    """`emerge -pv dev-libs/p651prov`: the installed holders of 5.42 are in no
+    set, so they hold nothing: the provider and both virtuals upgrade and the
+    holders are named (charter property 1, #1472; #1457 to 2026-12-28 kept
+    5.42)."""
     root = fixture_env["ROOT"]
-    got = _run(
-        [str(emerge_binary)],
-        ["--pretend", "--verbose", "dev-libs/p651prov"],
-        fixture_env,
-    )
+    got = _run([str(emerge_binary)], ["--pretend", "--verbose", "dev-libs/p651prov"], fixture_env)
     assert got.returncode == 0, got.stdout
-    # Full-stdout pin (the #129 precedent): the WARNING block is the
-    # load-bearing proof of the R+skip posture, so every line is pinned.
-    # Trailing space on the prov row: strip_zero_size_suffix keeps one
-    # space after a closing '"' (#469).
-    assert got.stdout.splitlines() == [
-        f'[ebuild   R    ] dev-libs/p651prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
-        "",
-        "Total: 1 package (1 reinstall), Size of downloads: 0 KiB",
-        "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:",
-        "",
-        f"dev-libs/p651prov:0 for {root}/",
-        "",
-        "  dev-libs/p651prov-5.44.0:0/5.44 (ebuild)",
-        "    needs: =dev-libs/p651prov-5.42*",
-        "    by:    dev-perl/p656hold1-1 (installed)",
-        "    needs: =dev-libs/p651prov-5.42*",
-        "    by:    dev-perl/p656hold2-1 (installed)",
-        "    needs: =dev-libs/p651prov-5.42*",
-        "    by:    dev-perl/p656hold3-1 (installed)",
-        "    needs: dev-libs/p651prov:0/5.42",
-        "    by:    dev-perl/p651holder-1 (installed)",
-        "",
-        "  To let it move: emerge --unmerge dev-perl/p651holder dev-perl/p656hold1 dev-perl/p656hold2 dev-perl/p656hold3",
-        "",
-        "",
-        "!!! The following update(s) have been skipped due to unsatisfied dependencies",
-        "!!! triggered by backtracking:",
-        "",
-        f"virtual/p651enc:0 for {root}/",
-        f"virtual/p651th:0 for {root}/",
-    ], got.stdout
+    rows = [
+        re.sub(r" to {}.*".format(re.escape(root)), "", ln)
+        for ln in got.stdout.splitlines()
+        if ln.startswith("[ebuild")
+    ]
+    assert sorted(rows) == sorted([
+        "[ebuild     U  ] dev-libs/p651prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo]",
+        "[ebuild     U  ] virtual/p651enc-3.240.0::testrepo [3.210.0-r2::testrepo]",
+        "[ebuild     U  ] virtual/p651th-3.520.0::testrepo [3.500.0-r1::testrepo]",
+    ]), got.stdout
+    for holder in ("p651holder-1", "p656hold1-1", "p656hold2-1", "p656hold3-1", "p651pin-1"):
+        assert f"  dev-perl/{holder}: its dependency " in got.stdout, got.stdout
+    assert "have been skipped" not in got.stdout, got.stdout
 
 
 def test_651_chained_holder_skips_the_transient_and_holds_the_installed_binding(
@@ -38673,81 +38619,28 @@ def test_654_bare_try_and_foo_merge_no_seed_cores(
         ), tree.stdout
 
 
-def test_652_hform_upgrade_holds_th_while_encode_merges(
+def test_652_hform_upgrade_merges_both_virtuals_past_holders_no_set_needs(
     emerge_binary, fixture_env
 ):
-    """Since #1457 the provider stays, for the same three installed holders as in
-    `test_651_bare_request_with_transient_merging_seeds_the_fall_through`; the
-    new package merges beside it. Older text follows.
-
-    #698 SUPERSEDES the R+skip expectation below (charter, not Portage):
-    every holder has a route, so the provider and both virtuals upgrade and
-    `p652early` merges beside them (four rows, no skip block; the hold-back
-    mechanics need a route-less holder, backlog #703).
-
-    #656 leg (a) consequence on the #652 H-form world: `emerge -pv
-    dev-perl/p652early dev-libs/p651prov` (no `--update`). The same
-    installed, tree-present `=p651prov-5.42*` holders that flip the bare
-    leg flip this one too -- the requested early TH consumer does NOT save
-    the transient (H1 oracle): two rows (`R` prov 5.42.2, `N` early),
-    neither virtual upgraded, no fall-through, the skip WARNING block,
-    `Total: 2 packages (1 new, 1 reinstall)`, rc 0. The old U-posture pin
-    (N enccore + U prov + N early, no skip) died with the product change
-    under it -- the Task-3 Rust re-pin precedent
-    (`hform_upgrade_holds_th_while_encode_merges` in
-    `crates/portage-repo/src/tests/tests_p652b.rs`, same world+request,
-    same R result).
-
-    Oracle: the H1 playground run in
-    `LLM/evidence/2026-11-04-656/probe656h_oracle.py` (portuale)
-    (`SUCCESS True`, `MERGELIST ['dev-lang/perl-5.42.2',
-    'dev-perl/s652early-1']` -- reinstall + early, no fall-through merged;
-    H0 without the early consumer is `['dev-lang/perl-5.42.2']`, and N1/N2
-    hold the same provider row). The skip BLOCK's presence and membership
-    are additionally grounded in a live host probe: `cd fixtures &&
-    PORTAGE_CONFIGROOT=$PWD ROOT=$PWD PORTAGE_RUNNING_ROOT=$PWD
-    DISTDIR=$PWD/distfiles emerge --pretend --verbose dev-perl/p652early
-    dev-libs/p651prov` on host Portage 3.0.83 prints `R prov-5.42.2 + N
-    early`, `Total: 2 packages (1 new, 1 reinstall)`, rc 0, with the skip
-    WARNING block naming the two `=p651prov-5.42*` virtual arms (run live
-    during #656 Task-4; rows quoted here, output not committed as a
-    file). The block pin itself stays structural-only (presence, slot
-    atom, and scheduled-instance header asserted; parent list and order
-    unasserted -- host orders th-before-enc and prints to stderr).
-    Bed-vs-miniature scope note: the real
-    libreoffice/gimp cells stay U via their requested-closure forcers
-    plus leg (b)'s parent-posture hold (Task-1 report
-    `.superpowers/sdd/02.656-postskip-gates.opus/task-1-report.md` §2 and
-    the Task-3 H-form divergence record) -- this miniature pins the
-    hermetic H1 posture, never the bed cell, and the Task-5 bed re-grade
-    adjudicates the real cell. The C1 expectations and oracle_210 are
-    byte-identical and untouched (their own pins stay green; nothing
-    re-pinned here).
-    MUST NOT be `@world --update --deep`: the M4/M5b shapes upgrade the
-    virtual instead of holding the binding (the not-the-cell boundary
-    pinned by the Rust `-uD` tests in `tests_p647.rs`).
-    Deliberately unasserted: the backtrack counter (the #572 feed-vs-inline
-    precedent is 1/20 vs 0/20; the merge list is identical either way)."""
+    """As `test_651_bare_request_passes_the_holders_no_set_needs`, with the new
+    package beside (charter property 1, #1472)."""
     root = fixture_env["ROOT"]
-    got = _run(
-        [str(emerge_binary)],
-        ["--pretend", "--verbose", "dev-perl/p652early", "dev-libs/p651prov"],
-        fixture_env,
-    )
+    got = _run([str(emerge_binary)], ["--pretend", "--verbose", "dev-perl/p652early", "dev-libs/p651prov"], fixture_env)
     assert got.returncode == 0, got.stdout
     rows = [
-        ln.removesuffix(" 0 KiB")
+        re.sub(r" to {}.*".format(re.escape(root)), "", ln)
         for ln in got.stdout.splitlines()
         if ln.startswith("[ebuild")
     ]
-    # Trailing space on the prov row: strip_zero_size_suffix keeps one
-    # space after a closing '"' (#469).
-    assert rows == [
-        f'[ebuild   R    ] dev-libs/p651prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
-        f"[ebuild  N     ] dev-perl/p652early-1::testrepo to {root}",
-    ], got.stdout
-    assert "Total: 2 packages (1 new, 1 reinstall), Size of downloads: 0 KiB" in got.stdout
-    assert "    by:    dev-perl/p656hold1-1 (installed)\n" in got.stdout
+    assert sorted(rows) == sorted([
+        "[ebuild     U  ] dev-libs/p651prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo]",
+        "[ebuild     U  ] virtual/p651enc-3.240.0::testrepo [3.210.0-r2::testrepo]",
+        "[ebuild     U  ] virtual/p651th-3.520.0::testrepo [3.500.0-r1::testrepo]",
+        "[ebuild  N     ] dev-perl/p652early-1::testrepo",
+    ]), got.stdout
+    for holder in ("p651holder-1", "p656hold1-1", "p656hold2-1", "p656hold3-1", "p651pin-1"):
+        assert f"  dev-perl/{holder}: its dependency " in got.stdout, got.stdout
+    assert "have been skipped" not in got.stdout, got.stdout
 
 
 def test_656_pinned_transient_with_fresh_encode_consumer_holds_th(

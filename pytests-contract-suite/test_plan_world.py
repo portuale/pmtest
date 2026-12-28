@@ -244,7 +244,10 @@ _ROOTS_766 = {
 }
 
 
-def _root_766(fixture_env, tmp_path, name):
+_KEPT_CONSUMERS = ("dev-libs/p573virt", "dev-libs/p809virt", "dev-libs/p838dual")
+
+
+def _root_766(fixture_env, tmp_path, name, kept=False):
     """A scratch ROOT mirroring `_698_root`: the shared vdb plus installed consumers that recorded
     a binding on the provider's old sub-slot; the updates record is seeded so `--pretend` applies
     no global update to it."""
@@ -255,6 +258,10 @@ def _root_766(fixture_env, tmp_path, name):
     wfile = root / "var/lib/portage/world"
     wfile.write_text(wfile.read_text() + "".join(f"{w}\n" for w in world))
     seed_updates_record(root)
+    if kept:
+        # #1472: a consumer no set reaches holds nothing, so a test of the hold lists it in @world.
+        atoms = [a for a in _KEPT_CONSUMERS if any(c.startswith(a + "-") for c, *_ in installed)]
+        wfile.write_text(wfile.read_text() + "".join(f"{a}\n" for a in atoms if a not in world))
     for cpv, rdepend, depend, *slot in installed:
         entry = root / "var/db/pkg" / cpv
         entry.mkdir(parents=True)
@@ -367,8 +374,9 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
     2026-11-28 Q1 (A), #793; S0's captures `LLM/evidence/02.793/before/compare-m1.txt`).
     Expected sets come from how each root is built (PMS `sec:slot-dep`) and from the owner's
     decisions of 2026-11-16 (Q1(a), Q3(a), Q-A (i)), 2026-11-22 and 2026-11-28, not from either
-    program."""
-    env = _root_766(fixture_env, tmp_path, name)
+    program.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): on `pull` the consumer is listed in @world."""
+    env = _root_766(fixture_env, tmp_path, name, kept=name == "pull")
     root = tmp_path / "root"
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(root)
@@ -458,8 +466,9 @@ def test_770_both_solvers_rebuild_the_walked_installed_virtual(emerge_binary, fi
     SUPERSEDED for the rows by the owner rule of 2026-11-28 (the end state of a plan must be
     consistent, no installed package left with an unmet runtime dependency): the out-of-walk
     `p573virt-1` cannot follow 5.44, so both solvers now plan `p569pull-1` and keep the provider
-    (#826 default solver, #840 pubgrub); the rebuild of `p569virt-1` no longer happens."""
-    env = _root_766(fixture_env, tmp_path, "pull")
+    (#826 default solver, #840 pubgrub); the rebuild of `p569virt-1` no longer happens.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the consumer is listed in @world."""
+    env = _root_766(fixture_env, tmp_path, "pull", kept=True)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", *flags, "--getbinpkg=n", "@world"]
     run = subprocess.run(argv, capture_output=True, text=True, check=False,
                          env={**env, "PORTUALE_PG_TRACE": "1"} if solver else env)
@@ -486,7 +495,9 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
     so pubgrub holds the provider and plans `p569pull-1` again, with the true note (#840). The
     default solver joined at every depth in #842: the hold is a health guard, so a plain `--update`
     (no `--deep`) plans `p569pull-1` too. Owner rule 2026-11-28: the end state of a plan must be
-    consistent, no installed package left with an unmet runtime dependency, whatever the user asked."""
+    consistent, no installed package left with an unmet runtime dependency, whatever the user asked.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): both solvers take `p569pull-2` and `p569prov-5.44` and name
+    `p573virt-1`."""
     env = _root_766(fixture_env, tmp_path, "pull")
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--getbinpkg=n", "@world"]
@@ -495,22 +506,12 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
     rows = [re.sub(r"^\[ebuild([^\]]*)\] (\S+?)(:\S+)?( \[.*?\])?( to .*)?$",
                    lambda m: m.group(1).replace(" ", "") + " " + m.group(2), line)
             for line in run.stdout.splitlines() if line.startswith("[ebuild")]
-    assert any(r.endswith("p569pull-1") and r.split(" ")[0] == "N" for r in rows), rows
-    assert not any("p569prov" in r or "p569virt" in r or "p569pull-2" in r for r in rows), rows
-    if solver:
-        assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
-        assert "are left with a dependency" not in run.stdout, run.stdout
-    else:
-        assert "needs: =dev-libs/p569prov-5.42*\n    by:    dev-libs/p573virt-1 " in run.stdout, run.stdout
-        assert "are left with a dependency" not in run.stdout, run.stdout
+    for wanted in ("p569pull-2", "p569prov-5.44", "p569virt-1"):
+        assert any(wanted in r for r in rows), rows
+    _assert_left_behind(run.stdout)
 
 
 _A10_PIN_773 = ("dev-libs/p573virt", "=dev-libs/p569prov-5.42*", _NEW_766)
-# (resolver refusal rows, resolver stale reinstalls) per solver on root `a10`.
-_A10_773 = {
-    "": (set(), {"dev-libs/p573virt"}),
-    "pubgrub": (set(), set()),
-}
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -522,15 +523,19 @@ def test_773_a_consumer_whose_tree_pins_the_old_provider(mrg_binary, emerge_bina
     there (#777: its binding is not stale once the provider stays). pubgrub first kept the upgrade and named the consumer in the stale-binding
     NOTE (owner decision Q1 (A), 2026-11-22; plan `LLM/02.773-pubgrub-rebuild-against-tree-pin.opus.md`);
     since #791 (option B) it holds the provider back like the other two and says why
-    (`test_791_*`)."""
+    (`test_791_*`).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): both solvers move `p569prov` and name `p573virt-1`, which no set needs."""
     env = _root_766(fixture_env, tmp_path, "a10")
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(tmp_path / "root")
     fast, res = _view_766(fast_doc, bound, False), _view_766(res_doc, bound, True)
+    # The fast plan has no abandoned packages: it still keeps the provider.
     assert fast == (set(), {"dev-libs/p573virt"}), fast
-    assert res == _A10_773[solver], res
+    # #1472: both solvers move it and name the consumer; `p569virt-1` is rebuilt.
+    named = "=dev-libs/p569prov-5.42*" if solver else _BIND_766  # each names one of the two atoms
+    assert res == ({("dev-libs/p573virt", named, _NEW_766)}, {"dev-libs/p569virt"}), res
     moved = {e["package"] for e in res_doc["entries"] if e.get("outcome") == "upgrade"}
-    assert "p569prov" not in moved, moved
+    assert "p569prov" in moved, moved
 
 
 def test_777_the_fast_plan_names_the_provider_a_seeded_consumer_holds(mrg_binary, fixture_env, tmp_path):
@@ -636,12 +641,17 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
     `p569prov:0/5.42=` and its tree ebuild needs `=p569prov-5.42*`, and nothing else requires
     `p569prov-5.44`. Upgrading the provider would leave the consumer's binding stale with no rebuild
     able to repair it, so every solver keeps `p569prov` at 5.42. The default solver says so with its
-    skip WARNING; pubgrub names the cause in the "cannot follow" NOTE. Expected: no `p569prov` row."""
-    env = _root_766(fixture_env, tmp_path, "a10")
+    skip WARNING; pubgrub names the cause in the "cannot follow" NOTE. Expected: no `p569prov` row.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): pubgrub shows the abandoned outcome; the default solver is run with the
+    consumer in @world."""
+    env = _root_766(fixture_env, tmp_path, "a10", kept=not solver)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep", "--getbinpkg=n", "@world"]
     run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
+    if solver:
+        _assert_left_behind(run.stdout, "p573virt-1")
+        return
     assert "dev-libs/p569prov-5.44" not in "".join(l for l in run.stdout.splitlines() if l.startswith("[ebuild")), run.stdout
     if solver:
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
@@ -661,12 +671,17 @@ def test_823_a_consumer_recording_its_tree_pin_holds_the_provider(emerge_binary,
     (its tree ebuild's own text) and nothing requires `p569prov-5.44`. Upgrading the provider would
     leave its runtime dependency unmet, so the plan keeps `p569prov` at 5.42 and names the consumer,
     as on root `a10` (`test_791_*`; owner Q1 (A) of `LLM/02.823-out-of-walk-pin-holder.opus.md`).
-    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver joined in #826."""
-    env = _root_766(fixture_env, tmp_path, "a10pin")
+    Portage 3.0.83 upgrades here (upstream bug 731150, not copied). The default solver joined in #826.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): pubgrub shows the abandoned outcome; the default solver is run with the
+    consumer in @world."""
+    env = _root_766(fixture_env, tmp_path, "a10pin", kept=not solver)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep", "--getbinpkg=n", "@world"]
     run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
+    if solver:
+        _assert_left_behind(run.stdout, "p573virt-1")
+        return
     assert "dev-libs/p569prov-5.44" not in "".join(l for l in run.stdout.splitlines() if l.startswith("[ebuild")), run.stdout
     assert "dev-libs/p573virt-1: its dependency" not in run.stdout, run.stdout
     if solver:
@@ -679,8 +694,28 @@ def _rows_826(stdout):
     return "".join(l for l in stdout.splitlines() if l.startswith("[ebuild"))
 
 
-def _run_826(emerge_binary, fixture_env, tmp_path, solver, root, *args):
-    env = _root_766(fixture_env, tmp_path, root)
+def _assert_left_behind(out, consumer="p573virt-1"):
+    """#1472, charter property 1 (owner, 2026-12-28): a consumer a depclean removes holds nothing;
+    the provider moves and the plan names the consumer."""
+    assert "dev-libs/p569prov-5.44" in _rows_826(out), out
+    assert f"\n  dev-libs/{consumer}: its dependency " in out, out
+
+
+@pytest.mark.parametrize("args", [("--update",), ("--update", "--deep")], ids=["u", "uD"])
+@pytest.mark.parametrize("root", ["a10", "a10pin", "a826mix", "a809", "pull", "dual", "use"])
+def test_pubgrub_holds_the_provider_for_a_consumer_in_the_world(emerge_binary, fixture_env, tmp_path, root, args):
+    """Charter property 1: the roots on which the tests above show pubgrub leaving an abandoned
+    consumer behind, with the consumer in @world. The provider stays at 5.42."""
+    env = _root_766(fixture_env, tmp_path, root, kept=True)
+    run = subprocess.run([str(emerge_binary), "--solver=pubgrub", "--pretend", "--getbinpkg=n", *args, "@world"],
+                         capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "[ebuild" in run.stdout, run.stdout
+    assert "p569prov-5.44" not in _rows_826(run.stdout), run.stdout
+
+
+def _run_826(emerge_binary, fixture_env, tmp_path, solver, root, *args, kept=False):
+    env = _root_766(fixture_env, tmp_path, root, kept)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep", "--getbinpkg=n", *args]
     return subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
@@ -692,8 +727,9 @@ def test_826_a_route_less_consumer_keeps_the_provider_and_the_holders_out(emerge
     stays installed is never left unmet; no request atom lifts the hold). Root `a826mix`,
     `emerge -pv -uD dev-libs/p569prov`: the out-of-walk `p573virt-1` recorded `=p569prov-5.42*` and
     no visible version accepts 5.44, so the provider stays at 5.42 and the holders with a route
-    (`p698*`) do not co-upgrade, on both solvers. Expected rows come from the root, not from Portage."""
-    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826mix", "dev-libs/p569prov")
+    (`p698*`) do not co-upgrade, on both solvers. Expected rows come from the root, not from Portage.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the consumer is listed in @world."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826mix", "dev-libs/p569prov", kept=True)
     assert run.returncode == 0, (run.stdout, run.stderr)
     rows = _rows_826(run.stdout)
     assert "p569prov-5.44" not in rows and "p698" not in rows, run.stdout
@@ -705,9 +741,14 @@ def test_826_a_package_the_user_asks_for_does_not_move_the_provider(emerge_binar
     """Backlog #826, owner rule 2026-11-28: end state consistent. Root `a826mix`, default solver,
     `emerge -pv -uD @world`: `p698upg-2` needs 5.44, but moving the provider would leave
     `p573virt-1` unmet, so `p698upg` stays at 1 and the provider at 5.42; the skip WARNING names the
-    consumer. `--solver=pubgrub` joined in #840 (the fast plan still upgrades: a backlog entry)."""
-    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826mix", "@world")
+    consumer. `--solver=pubgrub` joined in #840 (the fast plan still upgrades: a backlog entry).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): pubgrub shows the abandoned outcome; the default solver is run with the
+    consumer in @world."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826mix", "@world", kept=not solver)
     assert run.returncode == 0, (run.stdout, run.stderr)
+    if solver:
+        _assert_left_behind(run.stdout)
+        return
     rows = _rows_826(run.stdout)
     assert "p569prov-5.44" not in rows and "p698upg-2" not in rows, run.stdout
     assert "dev-libs/p573virt-1" in run.stdout, run.stdout
@@ -717,8 +758,9 @@ def test_826_a_package_the_user_asks_for_does_not_move_the_provider(emerge_binar
 def test_826_both_solvers_keep_the_provider_for_consumers_outside_the_walk(emerge_binary, fixture_env, tmp_path, solver):
     """Backlog #826, owner rule 2026-11-28. Root `upgw`, `-uDN @world`: `p573virt-1` and
     `p698upg-1` are out of the walk and both record `=p569prov-5.42*`; the plan keeps the provider
-    on both solvers (before: the default solver upgraded it and left both unmet)."""
-    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "upgw", "--newuse", "@world")
+    on both solvers (before: the default solver upgraded it and left both unmet).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the consumer is listed in @world."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "upgw", "--newuse", "@world", kept=True)
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "p569prov-5.44" not in _rows_826(run.stdout), run.stdout
 
@@ -729,9 +771,14 @@ def test_826_the_default_solver_installs_the_older_version_that_keeps_the_provid
     default solver, `-uD @world`: `p569pull-2` needs 5.44 and `p573virt-1` (out of the walk) cannot
     follow, so the plan installs `p569pull-1` and keeps `p569prov` at 5.42. Not the newest
     `p569pull`, and not an inconsistent plan. `--solver=pubgrub` too since #840: the owner rule of
-    2026-11-28 supersedes the older "a provider move the plan requires wins"."""
-    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "pull", "@world")
+    2026-11-28 supersedes the older "a provider move the plan requires wins".
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): pubgrub shows the abandoned outcome; the default solver is run with the
+    consumer in @world."""
+    run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "pull", "@world", kept=not solver)
     assert run.returncode == 0, (run.stdout, run.stderr)
+    if solver:
+        _assert_left_behind(run.stdout)
+        return
     rows = _rows_826(run.stdout)
     assert "p569pull-1" in rows and "p569pull-2" not in rows and "p569prov-5.44" not in rows, run.stdout
     assert "dev-libs/p573virt-1" in run.stdout, run.stdout
@@ -741,12 +788,12 @@ def test_826_the_default_solver_installs_the_older_version_that_keeps_the_provid
 def test_826_a_package_with_no_consistent_version_is_refused(emerge_binary, fixture_env, tmp_path, solver):
     """Backlog #826, owner decision 2026-11-28: when no version of a world package accepts the
     provider staying put, the plan refuses and names consumer and provider; it never ends with an
-    unmet dependency. Root `a826only`, `-uD @world` on both solvers (#840); `p826only-1` needs 5.44."""
+    unmet dependency. Root `a826only`, `-uD @world` on both solvers (#840); `p826only-1` needs 5.44.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): not refused: `p826only` is merged and `p573virt-1` is named."""
     run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826only", "@world")
-    assert run.returncode == 1, (run.stdout, run.stderr)
-    text = run.stdout + run.stderr
-    assert "dev-libs/p573virt-1" in text and "dev-libs/p569prov" in text and "dev-libs/p826only" in text, text
-    assert "Unmerge dev-libs/p573virt-1" in text, text
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "dev-libs/p826only-1" in _rows_826(run.stdout), run.stdout
+    _assert_left_behind(run.stdout)
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -754,8 +801,9 @@ def test_826_a_request_for_the_new_version_ends_in_a_conflict_not_an_unmet_depen
     """Backlog #826 and #836, owner Q1 2026-11-28: no request atom lifts the hold. Root `a10pin`,
     `emerge -pv =dev-libs/p569prov-5.44` on both solvers: the request cannot be met, and the answer
     is an abort (exit 1) naming the consumer, not an upgrade that leaves `p573virt-1` unmet.
-    SUPERSEDES the `--solver=pubgrub` pin that a versioned request upgrades the provider."""
-    env = _root_766(fixture_env, tmp_path, "a10pin")
+    SUPERSEDES the `--solver=pubgrub` pin that a versioned request upgrades the provider.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the consumer is listed in @world."""
+    env = _root_766(fixture_env, tmp_path, "a10pin", kept=True)
     run = subprocess.run([str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend",
                           "--getbinpkg=n", "=dev-libs/p569prov-5.44"],
                          capture_output=True, text=True, check=False, env=env)
@@ -772,11 +820,12 @@ def test_837_a_held_provider_says_the_one_thing_the_user_can_do(emerge_binary, f
     `emerge -pv -uD @world`: the provider stays at 5.42 for the route-less `p573virt-1`; both the
     default solver's skip WARNING and pubgrub's "cannot follow" NOTE now end the provider's block with
     the one action, unmerging the consumer. Before: the block named the consumer and said nothing
-    about what to do (`LLM/evidence/02.841/before/`)."""
+    about what to do (`LLM/evidence/02.841/before/`).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): nothing is held: the plan names `p573virt-1` and gives no unmerge line."""
     run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a10pin", "@world")
     assert run.returncode == 0, (run.stdout, run.stderr)
-    assert run.stdout.count(_HINT_837) == 1, run.stdout
-    assert f"  To let it move: {_HINT_837}\n" in run.stdout, run.stdout
+    _assert_left_behind(run.stdout)
+    assert _HINT_837 not in run.stdout, run.stdout
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -819,8 +868,12 @@ def test_842_the_hold_runs_at_every_depth_and_with_backtrack_zero(emerge_binary,
     `--deep`, and with `--backtrack=0` (root `a10pin`): `p569prov` stays at 5.42 for the out-of-walk
     `p573virt-1`, and `health_checker.py --vdb` finds no new unmet dependency in the `--json` plan.
     Before: the default solver upgraded the provider on `pull` without `--deep` and on `a10pin` at
-    backtrack 0 (`LLM/evidence/02.842/before/`)."""
-    env = _root_766(fixture_env, tmp_path, root)
+    backtrack 0 (`LLM/evidence/02.842/before/`).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the hold cases list the consumer in @world; the others show the abandoned
+    outcome."""
+    # #1472: these cases show the abandoned outcome, the others the hold of a consumer in @world.
+    left = (not solver and args == ("--update",)) or (bool(solver) and args != ("--update", "--backtrack=0"))
+    env = _root_766(fixture_env, tmp_path, root, kept=not left)
     def go(*extra):
         return subprocess.run([str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend",
                                "--getbinpkg=n", *extra, *args, "@world"],
@@ -829,6 +882,9 @@ def test_842_the_hold_runs_at_every_depth_and_with_backtrack_zero(emerge_binary,
     run = go("--verbose")
     assert run.returncode == 0, (run.stdout, run.stderr)
     rows = _rows_826(run.stdout)
+    if left:
+        _assert_left_behind(run.stdout)
+        return
     assert "p569prov-5.44" not in rows and "p569pull-2" not in rows, run.stdout
     assert ("p569pull-1" in rows) == (root == "pull"), run.stdout
     assert "p573virt-1" in run.stdout, run.stdout
@@ -891,12 +947,17 @@ def test_809_an_arm_that_cannot_be_merged_is_a_pin_not_an_abort(emerge_binary, f
     the tree of the installed `p809virt-1` accepts the new provider only through
     `|| ( ... dev-libs/p809missing )`, a package that does not exist. Both solvers keep
     `p569prov` at 5.42 and finish with exit code 0; pubgrub used to stop with
-    "the requested targets depends on dev-libs/p809missing"."""
-    env = _root_766(fixture_env, tmp_path, "a809")
+    "the requested targets depends on dev-libs/p809missing".
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): pubgrub shows the abandoned outcome; the default solver is run with the
+    consumer in @world."""
+    env = _root_766(fixture_env, tmp_path, "a809", kept=not solver)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep", "--getbinpkg=n", "@world"]
     run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
+    if solver:
+        _assert_left_behind(run.stdout, "p809virt-1")
+        return
     assert "p569prov-5.44" not in "".join(l for l in run.stdout.splitlines() if l.startswith("[ebuild")), run.stdout
     assert "p809virt-1" in run.stdout, run.stdout
 
@@ -931,8 +992,9 @@ def test_811_a_scanned_rebuild_under_a_deep_bound_gets_its_dependencies(emerge_b
     printed the rebuild without `p569core`.
     SUPERSEDED by the owner rule of 2026-11-28 (the end state of a plan must be consistent): the
     out-of-walk `p573virt-1` cannot follow 5.44, so both solvers keep the provider, plan
-    `p569pull-1` and rebuild nothing (#826 default solver, #840 pubgrub)."""
-    env = _root_766(fixture_env, tmp_path, "pull")
+    `p569pull-1` and rebuild nothing (#826 default solver, #840 pubgrub).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the consumer is listed in @world."""
+    env = _root_766(fixture_env, tmp_path, "pull", kept=True)
     argv = [str(emerge_binary), *(["--solver=pubgrub"] if solver else []), "--pretend", "--verbose",
             "--update", "--deep=1", "--getbinpkg=n", "@world"]
     run = subprocess.run(argv, capture_output=True, text=True, check=False, env=env)
@@ -1235,10 +1297,10 @@ def test_830_a_new_slot_is_proposed_when_asked_or_plainly_needed(
 # `LLM/evidence/02.838/`.
 
 
-def _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name):
+def _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name, kept=False):
     """The `-v --json` plan of each planner on root `name`: default solver, pubgrub, `mrg --plan-world`,
     as (label, text run, json run, vdb)."""
-    env = _root_766(fixture_env, tmp_path, name)
+    env = _root_766(fixture_env, tmp_path, name, kept)
     vdb = tmp_path / "root/var/db/pkg"
     out = []
     for label, argv in (
@@ -1278,9 +1340,10 @@ def test_838_a_blocker_that_needs_the_old_provider_is_refused_or_holds_it(
     world, so the move and the blocker meet: both solvers refuse (rc 1, the unsatisfied block), which is a
     consistent end state, and so does the fast plan since #845. Root `oldc` adds the pinned
     `p573virt-1`: the provider stays at 5.42, `p838old-1` installs, and all three plans are clean. Already
-    right before #838; mutation, run once: `!>=p569prov-5.50` in the ebuild makes `old` plan with rc 0."""
+    right before #838; mutation, run once: `!>=p569prov-5.50` in the ebuild makes `old` plan with rc 0.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): on `oldc` the consumer is listed in @world."""
     for name, rc in (("old", 1), ("oldc", 0)):
-        plans = _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path / name, name)
+        plans = _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path / name, name, kept=True)
         for label, text, js, vdb in plans:
             if label == "fast":
                 # Since #845 the fast plan applies the blocker rule too: it refuses `old` as well.
@@ -1305,10 +1368,15 @@ def test_838_a_use_conditional_requirement_with_the_flag_on_is_seen(
     walk) pins 5.42. All three planners install `p838use-1` and keep the provider; the plans are clean on
     `health_checker.py --vdb`. Already right before #838 (S0: `LLM/evidence/02.838/before/use.*`). What it
     isolates: the requirement exists only through the enabled flag; the fixture with `-flag` plans
-    `p838use-2` (mutation, run once: IUSE `-flag` in the ebuild and its cache entry)."""
+    `p838use-2` (mutation, run once: IUSE `-flag` in the ebuild and its cache entry).
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): both solvers take `p838use-2` and name `p573virt-1`; the fast plan holds."""
     for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, "use"):
         assert text.returncode == 0, (label, text.stdout, text.stderr)
         built = _built_838(text)
+        if label != "fast":  # #1472
+            assert "dev-libs/p838use-2" in built, (label, built)
+            _assert_left_behind(text.stdout)
+            continue
         assert "dev-libs/p838use-1" in built and "dev-libs/p838use-2" not in built, (label, built)
         assert "p569prov-5.44" not in "".join(built), (label, built)
         assert _new_failures_838(js, vdb) == [], label
@@ -1328,10 +1396,16 @@ def test_838_a_consumer_recording_two_pins_holds_both_providers(
     consumer, so the default solver used to hold the first provider only, and its held walk was discarded
     for the second: the plan moved both and left `p838dual-1` unmet (four findings,
     `LLM/evidence/02.838/before/dual.df.health.txt`). `dualb` has no package needing the move, `duala` has
-    `p838b` outside the world."""
-    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name):
+    `p838b` outside the world.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): `dualb` lists the consumer in @world; on `dual` and `duala` both solvers
+    move the providers and name it."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name, kept=name == "dualb"):
         assert text.returncode == 0, (label, text.stdout, text.stderr)
         built = _built_838(text)
+        if name != "dualb" and label != "fast":  # #1472
+            assert {"dev-libs/p569prov-5.44", "dev-libs/p569pull-2"} <= built, (label, built)
+            assert "\n  dev-libs/p838dual-1: its dependency " in text.stdout, (label, text.stdout)
+            continue
         assert not any(p.startswith(("dev-libs/p569prov-", "dev-libs/p838b-", "dev-libs/p569pull-2")) for p in built), (label, built)
         assert ("dev-libs/p569pull-1" in built) == older, (label, built)
         assert _new_failures_838(js, vdb) == [], label
@@ -1381,21 +1455,17 @@ def test_838_a_plain_update_on_pull_names_only_the_consumer_that_cannot_follow(e
     arm of its `||` menu (the other arm needs no moved package, so the menu holds nothing back): only
     `p573virt` records that atom. Before #846 the arm row of `p569virt-1` was listed at depth 0 only
     (`LLM/evidence/02.844/before/`). The one action names `p573virt`, never `p569virt`, and the plan lists
-    `p569pull-1` and no provider or `p569core` row."""
+    `p569pull-1` and no provider or `p569core` row.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): the providers move; `p573virt-1` is named."""
     env = _root_766(fixture_env, tmp_path, "pull")
     run = subprocess.run([str(emerge_binary), "--pretend", "--verbose", "--update", "--getbinpkg=n", "@world"],
                          capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
-    assert "To let it move: emerge --unmerge dev-libs/p573virt\n" in run.stdout, run.stdout
-    assert "--unmerge dev-libs/p569virt" not in run.stdout, run.stdout
-    lines = run.stdout.splitlines()
-    rows = [(a.removeprefix("    needs: "), b.removeprefix("    by:    "))
-            for a, b in zip(lines, lines[1:]) if a.startswith("    needs: ")]
-    assert any(a == "dev-libs/p569prov:0/5.42=" and b.startswith("dev-libs/p569virt-1 ") for a, b in rows), rows
-    arm_rows = [b for a, b in rows if a == "=dev-libs/p569prov-5.42*"]
-    assert len(arm_rows) == 1 and arm_rows[0].startswith("dev-libs/p573virt-1 "), rows
+    # #1472: `p573virt-1` cannot follow and nothing needs it; `p569virt-1` follows.
+    _assert_left_behind(run.stdout)
+    assert "--unmerge" not in run.stdout, run.stdout
     built = _built_838(run)
-    assert "dev-libs/p569pull-1" in built and not any(p.startswith(("dev-libs/p569prov", "dev-libs/p569core")) for p in built), built
+    assert {"dev-libs/p569pull-2", "dev-libs/p569virt-1", "dev-libs/p569core-1.0"} <= built, built
 
 
 # --- backlog #844: a blocker that unmerges a package leaves no installed consumer unmet ------------
@@ -1508,8 +1578,9 @@ def test_849_the_health_checker_finds_no_unmet_dependency_on_the_blocker_roots(
     blocker meets an installed consumer, each planner either refuses (exit 1) or plans something
     `health_checker.py --vdb` finds no new failure in. Before #845 the fast plan listed the owner
     next to the provider it blocks on `blk`, `b44`, `blkw`, `blkb` and `old` (a new `blocker`
-    failure); the solvers were fixed by #844."""
-    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root):
+    failure); the solvers were fixed by #844.
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): on `oldc` the consumer is listed in @world."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, root, kept=root == "oldc"):
         want = fast_rc if label == "fast" else rc
         assert text.returncode == want, (root, label, text.stdout, text.stderr)
         if want:
