@@ -324,7 +324,6 @@ _SOLVERS_766 = [pytest.param("", id="default"), pytest.param("pubgrub", id="pubg
 
 
 _PULL_766 = ("dev-libs/p573virt", "=dev-libs/p569prov-5.42*", _NEW_766)
-_REINST_PIN_766 = ("dev-libs/p698reinst", "=dev-libs/p569prov-5.42*", _NEW_766)
 _VIRT_766 = "dev-libs/p569virt"
 # Owner decision 2026-11-22: the shared VDB's p569virt-1, stale outside the walk, records
 # `|| ( =…5.42* … ~dev-libs/p569core-1.0 )`. The fast plan reads that `||` best-visible first,
@@ -349,8 +348,8 @@ _VIRT_766 = "dev-libs/p569virt"
     pytest.param("outr", set(), {"dev-libs/p698rebuild"}, True, id="outr-rebuilt-outside-the-walk"),
     # Outside the walk, binding only in DEPEND: silent on both sides (Q-A (i)).
     pytest.param("bdout", set(), set(), True, id="bdout-depend-only-outside"),
-    # Outside the walk with a recorded pin the tree ebuild lets go: both resolvers reinstall it.
-    pytest.param("outpin", {_REINST_PIN_766}, set(), True, id="outpin-pin-outside"),
+    # Outside the walk with a recorded pin the tree ebuild lets go: both reinstall it.
+    pytest.param("outpin", set(), {"dev-libs/p698reinst"}, True, id="outpin-pin-outside"),
     pytest.param("pull", {_PULL_766}, {_VIRT_766}, False, id="pull-walked-consumer"),
     # A consumer with no ebuild left: both name it (owner Q2(b)); the rows differ by contract.
     pytest.param("gone", "dev-libs/p766gone", set(), True, id="gone-no-ebuild"),
@@ -381,12 +380,6 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
         # plan still upgrades (reversal filed as a backlog entry).
         assert res == (set(), set()), res
         assert not any(e["package"] == "p569prov" and e.get("outcome") == "upgrade" for e in res_doc["entries"])
-        return
-    if name == "outpin":
-        # Leaving the consumer without its provider is no end state: both resolvers rebuild it
-        # instead of naming a stale binding; the fast plan still only names it.
-        assert res == (set(), {"dev-libs/p698reinst", _VIRT_766}), res
-        assert fast == (rows, {_VIRT_766}), fast
         return
     assert _differences_766(fast, res) == {}
     extra = {_VIRT_766} if virt else set()
