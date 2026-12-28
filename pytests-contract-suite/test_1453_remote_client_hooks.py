@@ -17,9 +17,8 @@ MARK = "var/lib/p1453-marks.log"
 PHASES = ("preinst", "postinst", "prerm", "postrm")
 
 
-def _hook_ebuild(repo, version):
+def _hook_ebuild(repo, version, phases=PHASES):
     pf = f"p1453hook-{version}"
-    phases = " ".join(("install", *PHASES))
     text = (
         'EAPI=8\nDESCRIPTION="p1453 hooks"\nSLOT="0"\nKEYWORDS="amd64"\n'
         "S=${WORKDIR}\n"
@@ -27,18 +26,14 @@ def _hook_ebuild(repo, version):
         "\tdodir /usr/share/p1453hook\n"
         "\techo ${PV} > \"${ED}/usr/share/p1453hook/v\" || die\n"
         "}\n"
-        "pkg_preinst() { :; }\n"
-        "pkg_postinst() { :; }\n"
-        "pkg_prerm() { :; }\n"
-        "pkg_postrm() { :; }\n"
-    )
+    ) + "".join(f"pkg_{phase}() {{ :; }}\n" for phase in phases)
     pkg_dir = repo / CATEGORY / "p1453hook"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     (pkg_dir / f"{pf}.ebuild").write_text(text)
     cache_dir = repo / "metadata/md5-cache" / CATEGORY
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / pf).write_text(
-        f"DEFINED_PHASES={phases}\nDESCRIPTION=p1453 hooks\nEAPI=8\n"
+        f"DEFINED_PHASES={' '.join(('install', *phases))}\nDESCRIPTION=p1453 hooks\nEAPI=8\n"
         f"KEYWORDS=amd64\nSLOT=0\n_md5_={hashlib.md5(text.encode()).hexdigest()}\n"
     )
 
