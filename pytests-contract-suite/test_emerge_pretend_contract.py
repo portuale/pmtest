@@ -13369,21 +13369,30 @@ def _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild):
 @pytest.mark.parametrize(
     ("orphan_rdepend", "orphan_ebuild", "order"),
     [
-        (">=sys-libs/glibc-2.0", False, ["y", "x", "glibc"]),
+        (">=sys-libs/glibc-2.0", False, ["y", "glibc", "x"]),
         ("", False, ["y", "x", "glibc"]),
         (">=sys-libs/glibc-2.0", True, ["y", "x", "glibc"]),
     ],
     ids=["noebuild-libc", "noebuild-plain", "ebuild-libc"],
 )
-def test_625a_the_libc_atom_added_at_merge_time_orders_nothing(
+def test_625a_installed_package_without_ebuild_keeps_its_libc_edge(
     emerge_binary, tmp_path, orphan_rdepend, orphan_ebuild, order
 ):
-    """#625(a), #1192: every merge adds `>=<libc>-<version>` to the record's
-    RDEPEND. It says what the package was built with, not what the ebuild
-    needs, so it moves no merge, whether the ebuild is still in the tree or
-    not. Portage 3.0.83 orders glibc before `x` when it is not
-    (`LLM/evidence/2026-11-06-sweep/625a/`), so its order changes when a tree
-    sync drops an old ebuild."""
+    """Backlog #625(a), the fixture-level pin of #624. An installed
+    package with no ebuild keeps its vdb dependencies (Portage
+    `FakeVartree._aux_get_wrapper`, `FakeVartree.py:132-159`: no ebuild,
+    so no dynamic deps replace them), so `dev-libs/orphan`'s
+    `>=sys-libs/glibc-2.0` is a runtime edge that puts the glibc
+    reinstall before the `x` upgrade that needs `orphan`. The libc-first
+    rule does not move an `R` libc (`depgraph.py:9639-9668` only seeds a
+    libc version not yet installed), so without that edge, or once an
+    ebuild replaces the vdb deps, glibc merges last.
+
+    Expected orders from Portage 3.0.83's own ResolverPlayground
+    (`3rdparty/portage`, same tree, installed set and world, request
+    `dev-libs/x dev-libs/y sys-libs/glibc`, no options), recorded in
+    `LLM/evidence/2026-11-06-sweep/625a/` (probe script + output):
+    `[y-1, glibc-2.0, x-1]`, `[y-1, x-1, glibc-2.0]`, `[y-1, x-1, glibc-2.0]`."""
     env = _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild)
     rust = _run(
         [str(emerge_binary)],

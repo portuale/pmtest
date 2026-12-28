@@ -279,24 +279,30 @@
     (property 2); every detail is named so an unrelated change still surfaces.
   owner: charter
 
-- id: l0-libclc-skipped-update-1094
+- id: l0-libclc-skipped-update-after-abort
   layer: l0
   categories: [skipped-updates]
-  slugs: ["gui-libs_gtk_4", "x11-libs_gtk__3", "gnome-base_nautilus", "app-editors_gedit",
-          "media-libs_mesa", "www-client_firefox", "mail-client_thunderbird",
-          "net-analyzer_wireshark", "x11-base_xorg-server"]
-  match: "skipped-update block present for real, absent for portuale: llvm-runtimes/libclc:0"
+  slugs: ["kde-plasma_plasma-meta", "gnome-base_gnome-shell", "app-office_libreoffice",
+          "media-gfx_gimp"]
+  match: "skipped-update block present for portuale, absent for real: llvm-runtimes/libclc:0"
   reason: >
-    Backlog #1094 (closed, not a defect) and #1099 (default answer, 2026-12-21, bed
-    l0-20261221T133519Z, Portage 3.0.84-r1, tree 2026-12-19). In all nine cells both plans install
-    llvm-runtimes/libclc-22.1.8 (row `N`) together with dev-util/mesa_clc-26.2.7, whose
-    `LLVM_SLOT="22 -20 -21"` needs `=libclc-22*`. Portage first schedules libclc-23.1.6, hits
-    that conflict, backtracks to 22 and prints "WARNING: One or more updates/rebuilds have been
-    skipped" for libclc:0. Portuale picks 22 without trying 23, so nothing it settled on is a missed
-    update. Nothing is held back and nothing is left unsatisfied (properties 1 and 3); the block is
-    an advice that a newer libclc exists and names no error (property 5).
-    Masking tradeoff: it hides any other skipped-update block of these nine cells only if it names
-    libclc:0.
+    Both plans install llvm-runtimes/libclc-22.1.8, because dev-util/mesa_clc needs
+    `=libclc-22*`, while libclc-23.1.6 exists. Portuale says so in these four cells, as both
+    programs do in nine others. Here Portage stops earlier, at the USE changes the request
+    needs, and never prints its notice. The notice is true and names the package that holds
+    the newer version (property 5). Bed l0-20261228T100015Z.
+  owner: charter
+
+- id: l0-gnome-shell-one-browser
+  layer: l0
+  categories: [missing]
+  slugs: ["gnome-base_gnome-shell"]
+  match: "(dev-libs/boehm-gc-|virtual/w3m-|www-client/w3m-)"
+  reason: >
+    xmlto and docbook-sgml-utils each need one text browser, in opposite order of
+    preference (w3m first, lynx first). One is enough for both. Portuale takes lynx,
+    which needs no other new package; Portage takes w3m and its dependency boehm-gc.
+    Every dependency is satisfied (property 1). Bed l0-20261228T100015Z.
   owner: charter
 
 - id: l0-systemd-utils-blocker-report-1100
