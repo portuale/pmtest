@@ -1,0 +1,166 @@
+"""Small random trees, and a check that a plan keeps every dependency.
+
+`check(seed, ...)` builds one case, asks for a plan and applies it to a model of
+the installed packages. It returns `None` when the plan is sound or refused, and
+a text that says what the plan leaves unmet otherwise. To try more cases than
+the suite does:
+
+    python random_trees.py /path/to/emerge FIRST LAST [emerge options]
+"""
+
+import random
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from playground_support import Playground
+
+NAMES = ["a", "b", "c", "d", "e"]
+OPTIONS = ("-uD", "--with-bdeps=y")
+ATOM = re.compile(r"(<|>=|=|)dev-libs/([a-e])(?:-(\d))?(?::0/(\d)=|:=)?")
+ROW = re.compile(r"\[(\w+)[^\]]*\] dev-libs/([a-e])-(\d)")
+
+
+def met(atom, installed):
+    """Whether `installed` (name -> version, dependencies) satisfies `atom`."""
+    op, name, wanted, sub_slot = ATOM.fullmatch(atom).groups()
+    if name not in installed:
+        return False
+    version = installed[name][0]
+    if op == "<" and version >= int(wanted):
+        return False
+    if op == ">=" and version < int(wanted):
+        return False
+    if op == "=" and version != int(wanted):
+        return False
+    return sub_slot is None or int(sub_slot) == version
+
+
+def _bound(atom, installed):
+    """`:=` as the installed-package database records it; None when not installed."""
+    if not atom.endswith(":="):
+        return atom
+    name = ATOM.fullmatch(atom)[2]
+    return f"dev-libs/{name}:0/{installed[name][0]}=" if name in installed else None
+
+
+def _random_atom(rng, name, key):
+    kind = rng.random()
+    if kind < 0.5 and key != "BDEPEND":
+        return f"dev-libs/{name}:="
+    if kind < 0.7:
+        return f"dev-libs/{name}"
+    if kind < 0.85:
+        return f"<dev-libs/{name}-2"
+    return f">=dev-libs/{name}-{rng.choice([1, 2])}"
+
+
+def random_tree(rng):
+    """One or two versions of each name; a package needs only later names."""
+    tree = {}
+    for index, name in enumerate(NAMES):
+        for version in range(1, rng.choice([2, 3, 3])):
+            metadata = {"EAPI": "8", "SLOT": f"0/{version}"}
+            for key in ("RDEPEND", "BDEPEND", "DEPEND"):
+                atoms = [_random_atom(rng, n, key) for n in NAMES[index + 1:] if rng.random() < 0.3]
+                if atoms:
+                    metadata[key] = " ".join(atoms)
+            tree[name, version] = metadata
+    return tree
+
+
+def random_root(rng, tree):
+    """Installed packages whose runtime dependencies all hold."""
+    installed = {}
+    for name in reversed(NAMES):
+        versions = [v for n, v in tree if n == name]
+        if rng.random() < 0.3 or not versions:
+            continue
+        version = rng.choice(versions)
+        atoms = [_bound(a, installed) for a in tree[name, version].get("RDEPEND", "").split()]
+        if all(a and met(a, installed) for a in atoms):
+            installed[name] = (version, atoms)
+    return installed
+
+
+def _records(installed, tree):
+    return {
+        f"dev-libs/{name}-{version}": {**tree[name, version], "RDEPEND": " ".join(atoms)}
+        for name, (version, atoms) in installed.items()
+    }
+
+
+def _needed(roots, after, tree):
+    """The packages `roots` lead to, build dependencies included."""
+    todo, seen = list(roots), set()
+    while todo:
+        name = todo.pop()
+        if name not in seen and name in after:
+            seen.add(name)
+            version, atoms = after[name]
+            build = [tree[name, version].get(key, "") for key in ("BDEPEND", "DEPEND")]
+            todo += [ATOM.fullmatch(atom)[2] for atom in (*atoms, *" ".join(build).split())]
+    return seen
+
+
+def _unmet(plan, tree, installed, roots):
+    """The first dependency the plan's rows leave unmet, build order included."""
+    after = dict(installed)
+    for line in plan.splitlines():
+        if not (row := ROW.match(line)):
+            continue
+        name, version = row[2], int(row[3])
+        for key in ("BDEPEND", "DEPEND"):
+            for atom in tree[name, version].get(key, "").split():
+                if not met(atom, after):
+                    return f"{name}-{version} is built without its {key} {atom}"
+        after[name] = (version, tree[name, version].get("RDEPEND", "").split())
+    orphaned = _needed(roots, installed, tree) - _needed(roots, after, tree)
+    for name, (version, atoms) in after.items():
+        # A package that only replaced packages needed may break, if the plan says so.
+        if name in orphaned and f"\n  dev-libs/{name}-{version}: its dependency" in plan:
+            continue
+        for atom in atoms:
+            if not met(atom, after):
+                return f"{name}-{version} ends without its RDEPEND {atom}"
+    return None
+
+
+def check(seed, emerge, base, options=OPTIONS):
+    """What is wrong with the plan of case `seed`, or None."""
+    rng = random.Random(seed)
+    tree = random_tree(rng)
+    installed = random_root(rng, tree)
+    world = [f"dev-libs/{n}" for n in installed if rng.random() < 0.8]
+    # Without a world nothing says what the user wants to keep.
+    if not world:
+        return None
+    asked = [f"dev-libs/{n}" for n in NAMES if rng.random() < 0.15 and (n, 1) in tree]
+    playground = Playground(
+        base,
+        emerge,
+        ebuilds={f"dev-libs/{n}-{v}": metadata for (n, v), metadata in tree.items()},
+        installed=_records(installed, tree),
+        world=world,
+    )
+    run = playground.run("--pretend", *options, "@world", *asked)
+    if run.returncode not in (0, 1) or "panicked" in run.out:
+        return f"exit status {run.returncode}: {run.out}"
+    wrong = None if run.returncode else _unmet(run.out, tree, installed, [a.split("/")[1] for a in world + asked])
+    return wrong and f"{wrong}\nrequest: @world {asked}, world: {world}\ninstalled: {installed}\n{tree}\n{run.out}"
+
+
+def main(emerge, first, last, *options):
+    failed = 0
+    for seed in range(int(first), int(last)):
+        with tempfile.TemporaryDirectory() as base:
+            if wrong := check(seed, emerge, Path(base), options or OPTIONS):
+                failed += 1
+                print(f"== {seed}: {wrong}\n")
+    print(f"{failed} unsound plans")
+    return failed != 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))

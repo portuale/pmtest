@@ -92,14 +92,14 @@ CASES = [
         1,
     ),
     (
-        "an unreachable installed pin does not block an explicit upgrade (#54)",
+        "an installed pin outside the world refuses an explicit upgrade (#1457)",
         ["--pretend", "=dev-libs/paired-2.0"],
-        0,
+        1,
     ),
     (
-        "an unreachable installed pin does not block a hard dependency requirement (#54)",
+        "an installed pin outside the world refuses a dependency on the new version (#1457)",
         ["--pretend", "dev-libs/needer"],
-        0,
+        1,
     ),
     (
         "the needer/othermod triangle reports the installed-instance conflict (#57, #62: rc 1 like Portage)",
@@ -112,17 +112,17 @@ CASES = [
         1,
     ),
     (
-        "a solvable installed-instance slot collision stays silent (#57 K2)",
+        "an installed pin refuses one of two requests (#1457)",
         ["--pretend", "dev-libs/plainuser", "dev-libs/needer"],
-        0,
+        1,
     ),
     (
-        "the same solvable collision, argv reversed, stays silent (#57 K2)",
+        "an installed pin refuses one of two requests, argv reversed (#1457)",
         ["--pretend", "dev-libs/needer", "dev-libs/plainuser"],
-        0,
+        1,
     ),
     (
-        "an unreachable installed pin does not block a plain update (#54)",
+        "an installed pin outside the world holds a plain update (#1457)",
         ["--pretend", "--update", "dev-libs/paired"],
         0,
     ),
@@ -6427,7 +6427,9 @@ def test_slot_operator_rebuild_is_a_walked_node_and_off_at_backtrack_zero(
        there is no restart to apply the replace set on, so nothing is
        scheduled and `_forced_rebuilds` stays empty -- no `rR` row and
        no "causing rebuilds" block. The pre-S3 post-pass synthesiser ran
-       regardless of the budget."""
+       regardless of the budget. Since #1457 the consumer is still reinstalled,
+       by the check that no installed package is left broken (charter property
+       1): a plain `R`, no "causing rebuilds" block."""
     env = dict(fixture_env)
     root = str(_slotbind_root(tmp_path))
     env["ROOT"] = root
@@ -6447,7 +6449,8 @@ def test_slot_operator_rebuild_is_a_walked_node_and_off_at_backtrack_zero(
         rust = _run([str(emerge_binary)], args + budget, env)
         assert rust.returncode == 0
         assert rust.stdout.splitlines() == [
-            f'[ebuild     U  ] dev-libs/slotbindtarget-2.0 [1.0] to {env["ROOT"]}'
+            f'[ebuild     U  ] dev-libs/slotbindtarget-2.0 [1.0] to {env["ROOT"]}',
+            f'[ebuild   R    ] dev-libs/slotbindconsumer-1.0 to {env["ROOT"]}',
         ], rust.stdout
 
     # The default budget still rebuilds (guard against the gate leaking).
@@ -10319,44 +10322,25 @@ def _abk0_worldb_root(tmp_path):
     return tmp_path
 
 
-def test_autounmask_use_backtrack_pristine_world_keeps_the_newest(
+def test_autounmask_use_backtrack_installed_bound_outside_the_world(
     emerge_binary, fixture_env
 ):
-    """Backlog #205, pristine-world cell (the shared fixture world has
-    no `abk0b`, so installed `B-1`'s `<A-3` bound is unreachable):
-    Portage settles on `A-3` plus the `x` USE change (`backtrack: 0/2`,
-    rc 1) -- one rule-13 probe on 3.0.81.3, mechanism from 3.0.82.2
-    source. The USE block names only the forcing chain
-    (`_get_dep_chain(..., unsatisfied_dependency=True)` picks `abk0d-1`,
-    whose `C[x]` the change satisfies, not `abk0a-3`'s plain `C`).
-    The `R` row carries Portage's `[1]` oldbest bracket: the staged vdb
-    omits `repository`, so the installed instance reads as
-    `__unknown__` against the `testrepo` ebuild (Portage
-    `lib/_emerge/resolver/output.py:721-731` third disjunct, backlog
-    #247; fresh host `/usr/sbin/emerge` 3.0.82.2 staged-fixture probe
-    2026-09-29 confirms `[ebuild   R    ] dev-libs/abk0c-1 [1] ...
-    USE="x*"`)."""
+    """Installed `abk0b-1` needs `<abk0a-3` and is not in @world. `abk0a-3` would
+    leave it unmet, so the plan takes `abk0a-2`, names abk0b, and asks for the USE
+    flags `abk0a-2` needs (charter property 1, #1457; before it, and in Portage,
+    #205, the plan took `abk0a-3`). The same plan as with abk0b in @world:
+    `test_autounmask_use_backtrack_world_bound_falls_back_to_the_older`."""
     args = ["--pretend", "--autounmask-backtrack=y", "--backtrack=2", "dev-libs/abk0d"]
     rust = _run([str(emerge_binary)], args, fixture_env)
+    root = fixture_env["ROOT"]
     assert rust.returncode == 1
-    assert rust.stdout.splitlines() == [
-        "",
-        "These are the packages that would be merged, in order:",
-        "",
-        "Calculating dependencies ... done!",
-        "Dependency resolution took 0.00 s (backtrack: 0/2).",
-        "",
-        f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {fixture_env["ROOT"]} USE=\"x*\" ',
-        f'[ebuild     U  ] dev-libs/abk0a-3 [1] to {fixture_env["ROOT"]}',
-        f'[ebuild  N     ] dev-libs/abk0d-1 to {fixture_env["ROOT"]}',
+    assert [ln for ln in rust.stdout.splitlines() if ln.startswith("[")] == [
+        f'[ebuild   R    ] dev-libs/abk0c-1 [1] to {root} USE="x* y*" ',
+        f"[ebuild     U  ] dev-libs/abk0a-2 [1] to {root}",
+        f"[ebuild  N     ] dev-libs/abk0d-1 to {root}",
     ]
-    assert rust.stderr == (
-        "\nThe following USE changes are necessary to proceed:\n"
-        ' (see "package.use" in the portage(5) man page for more details)\n'
-        "# required by dev-libs/abk0d-1::testrepo\n"
-        "# required by dev-libs/abk0d (argument)\n"
-        ">=dev-libs/abk0c-1 x\n"
-    )
+    assert "    by:    dev-libs/abk0b-1 (installed)\n" in rust.stdout
+    assert ">=dev-libs/abk0c-1 x y\n" in rust.stderr
 
 
 def test_autounmask_use_backtrack_world_bound_falls_back_to_the_older(
@@ -21593,33 +21577,22 @@ def test_emptytree_reinstalls_the_whole_deep_dependency_tree(
     assert "requires --pretend" not in nonexistent.stderr
 
 
-def test_unreachable_installed_consumer_does_not_block_an_upgrade(
+def test_installed_consumer_outside_the_world_is_rebuilt_to_follow_an_upgrade(
     emerge_binary, fixture_env
 ):
-    """#54: an installed consumer's recorded atom only blocks an upgrade
-    when Portage's `_complete_graph` required-set walk actually reaches it
-    (`@world ∪ @selected ∪ @system`, deep over the installed dependency
-    graph) -- not merely because it is installed.
-
-    dev-libs/revdeptarget is installed at 1.0 with 2.0 visible, so a bare
-    `--update` would upgrade it. dev-libs/revdepconsumer-1.0 (installed,
-    and not otherwise part of this resolve) records
-    RDEPEND="<dev-libs/revdeptarget-2.0" -- but it is in neither
-    @world/@selected nor @system in the checked-in fixture, so the
-    reachable-consumer gate excludes it and the upgrade proceeds
-    unblocked. See
-    `test_reachable_installed_consumer_version_bound_blocks_an_upgrade`
-    for the shape once revdepconsumer *is* reachable (the scenario this
-    test used to assert unconditionally, before #54's gate: Portage leaves
-    media-libs/libdisplay-info at 0.3.0 because of dev-libs/weston's own
-    <media-libs/libdisplay-info-0.4.0 bound only because weston is
-    @world-reachable on that live tree -- memory
-    `complete-graph-reverse-dep-atoms`)."""
+    """dev-libs/revdeptarget is installed at 1.0 with 2.0 visible. The installed
+    dev-libs/revdepconsumer-1.0 recorded `<dev-libs/revdeptarget-2.0`, but its
+    ebuild no longer has that bound. The upgrade alone would leave the consumer
+    with an unmet dependency, so the plan reinstalls it too. That it is outside
+    @world does not matter: charter property 1 covers every package that stays
+    installed. (Portage upgrades and leaves the consumer unmet; portuale did the
+    same until #1457.)"""
     args = ["--pretend", "--update", "dev-libs/revdeptarget"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     assert rust.returncode == 0
     assert rust.stdout.splitlines() == [
         f'[ebuild     U  ] dev-libs/revdeptarget-2.0 [1.0] to {fixture_env["ROOT"]}',
+        f'[ebuild   R    ] dev-libs/revdepconsumer-1.0 to {fixture_env["ROOT"]}',
     ]
 
 
@@ -21627,7 +21600,7 @@ def test_reachable_installed_consumer_holdable_pin_does_not_block_an_upgrade(
     emerge_binary, fixture_env, tmp_path, fixtures_root
 ):
     """Backlog #79: a *holdable* plain pin from a reachable installed
-    consumer is ignored, not enforced -- Portage only ever consults such
+    consumer does not veto an update -- Portage only ever consults such
     pins from the slot-operator update probe
     (`_slot_operator_check_reverse_dependencies`,
     `depgraph.py:2472-2538`), never as an upgrade veto.
@@ -21635,7 +21608,10 @@ def test_reachable_installed_consumer_holdable_pin_does_not_block_an_upgrade(
     dev-libs/revdeptarget is installed at 1.0 with 2.0 visible, and
     dev-libs/revdepconsumer-1.0 (installed, made reachable here by
     putting it directly in a copied `@world` -- K2/K3) records
-    RDEPEND="<dev-libs/revdeptarget-2.0". Before #79 portuale enforced
+    RDEPEND="<dev-libs/revdeptarget-2.0". Its ebuild
+    has no such bound any more, so since #1457 the plan reinstalls it with
+    the update and no dependency is left unmet (charter property 1); Portage
+    leaves it unmet. Before #79 portuale enforced
     that pin and the upgrade settled as already-installed (empty merge
     list); Portage 3.0.82.2 upgrades to 2.0 cleanly -- no block, no
     residual row, rc 0 (host oracle, hermetic fixture root, 2026-09-18;
@@ -21656,6 +21632,7 @@ def test_reachable_installed_consumer_holdable_pin_does_not_block_an_upgrade(
     assert rust.returncode == 0
     assert rust.stdout.splitlines() == [
         f'[ebuild     U  ] dev-libs/revdeptarget-2.0 [1.0] to {env["ROOT"]}',
+        f'[ebuild   R    ] dev-libs/revdepconsumer-1.0 to {env["ROOT"]}',
     ]
 
 
@@ -21676,16 +21653,16 @@ def test_installed_consumers_built_slot_operator_atom_does_not_block_an_upgrade(
     RDEPEND="dev-libs/revdepslottarget:0/1=". Enforced literally that
     atom would veto the upgrade; stripped as Portage strips it, the upgrade
     goes ahead. Same fixture shape as the blocking case above, differing
-    only in the recorded atom -- which is the whole distinction. No `rR`
-    row follows: the consumer's tree ebuild names no dependency at all, so
-    a rebuild would re-record nothing -- there is no stale binding left to
-    repair (backlog #741: only a tree that still names the provider
-    schedules its stale consumer)."""
+    only in the recorded atom -- which is the whole distinction. The
+    consumer was built against the old sub-slot, so it is reinstalled with
+    the upgrade, although its ebuild no longer names the provider (charter
+    property 1, #1457; before, and in Portage, it stayed as it was)."""
     args = ["--pretend", "--update", "dev-libs/revdepslottarget"]
     rust = _run([str(emerge_binary)], args, fixture_env)
     assert rust.returncode == 0
     assert rust.stdout.splitlines() == [
         f'[ebuild     U  ] dev-libs/revdepslottarget-2.0 [1.0] to {fixture_env["ROOT"]}',
+        f'[ebuild   R    ] dev-libs/revdepslotconsumer-1.0 to {fixture_env["ROOT"]}',
     ]
 
 
@@ -21914,61 +21891,45 @@ def test_611e_autounmask_block_prints_before_the_masked_block(
         assert use < got.stderr.index("backtracking has terminated early") < masked, got.stderr
 
 
-def test_unreachable_installed_pin_does_not_block_a_plain_update(
+def test_installed_pin_outside_the_world_holds_a_plain_update(emerge_binary, fixture_env):
+    """dev-libs/keeper-1.0 (installed, not in @world) needs `=dev-libs/paired-1.0`,
+    and so does its ebuild. `--update dev-libs/paired` would leave it unmet, so
+    1.0 stays and the plan names keeper and says how to let the update through.
+    Charter property 1: "The hold is the only option, even when the user asked for
+    the upgrade". (Portage upgrades and breaks keeper; portuale did the same until
+    #1457.)"""
+    rust = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/paired"], fixture_env)
+    assert rust.returncode == 0
+    assert "[ebuild" not in rust.stdout
+    assert "    needs: =dev-libs/paired-1.0\n    by:    dev-libs/keeper-1.0 (installed)\n" in rust.stdout
+    assert "  To let it move: emerge --unmerge dev-libs/keeper\n" in rust.stdout
+
+
+def _refused_for_keeper(run, wanted):
+    """The run stops and says that `wanted` would leave dev-libs/keeper-1.0 unmet."""
+    assert run.returncode == 1
+    assert run.stdout == ""
+    assert run.stderr == (
+        f"!!! Cannot install {wanted} without leaving dev-libs/keeper-1.0 unsatisfied: it needs the installed\n"
+        f"!!! dev-libs/paired and {wanted} asks for another version.\n"
+        f"!!! Unmerge dev-libs/keeper-1.0 to allow the move, or drop {wanted} from the request.\n"
+    )
+
+
+def test_installed_pin_outside_the_world_refuses_an_explicit_upgrade(emerge_binary, fixture_env):
+    """The same pin when the request names the new version: the hold stays and the
+    request is refused (charter property 1, #1457)."""
+    rust = _run([str(emerge_binary)], ["--pretend", "=dev-libs/paired-2.0"], fixture_env)
+    _refused_for_keeper(rust, "=dev-libs/paired-2.0")
+
+
+def test_installed_pin_outside_the_world_refuses_a_dependency_on_the_new_version(
     emerge_binary, fixture_env
 ):
-    """#54: dev-libs/keeper-1.0 (installed) records RDEPEND=
-    "=dev-libs/paired-1.0", but it is in neither @world/@selected nor
-    @system in the checked-in fixture, so Portage's `_complete_graph`
-    required-set walk never reaches it and the pin is never applied --
-    `--update dev-libs/paired` upgrades to 2.0 exactly like an ordinary
-    update (verified live against Portage 3.0.82.2,
-    `differential-test-bed/findings/l0-fixture-oracle.md` "#54 S0" hermetic row). Before
-    the #54 fix portuale applied keeper's pin unconditionally (any
-    installed consumer, reachable or not) and stayed silent here,
-    silently holding 1.0 where Portage upgrades -- see
-    `test_keeper_reachable_pin_breaks_an_explicit_upgrade_and_reports_it`
-    for the shape once keeper *is* reachable."""
-    args = ["--pretend", "--update", "dev-libs/paired"]
-    rust = _run([str(emerge_binary)], args, fixture_env)
-    assert rust.returncode == 0
-    assert rust.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/paired-2.0 [1.0] to {fixture_env["ROOT"]}',
-    ]
-
-
-def test_unreachable_installed_pin_does_not_block_an_explicit_upgrade(
-    emerge_binary, fixture_env
-):
-    """Same #54 rule, explicit version request: `=dev-libs/paired-2.0`
-    upgrades cleanly with no residual conflict -- keeper's pin is outside
-    every reachable set in the hermetic fixture (verified live, "#54 S0"
-    hermetic row). Before the fix portuale applied the unreachable pin
-    anyway and reported a residual slot conflict Portage never shows here."""
-    args = ["--pretend", "=dev-libs/paired-2.0"]
-    rust = _run([str(emerge_binary)], args, fixture_env)
-    assert rust.returncode == 0
-    assert rust.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/paired-2.0 [1.0] to {fixture_env["ROOT"]}',
-    ]
-
-
-def test_unreachable_installed_pin_does_not_block_a_hard_dependency_requirement(
-    emerge_binary, fixture_env
-):
-    """Same #54 rule, the hard requirement coming from a dependency
-    instead of an argument: dev-libs/needer-1.0 requires
-    `>=dev-libs/paired-2.0`. Portage merges needer + the 2.0 upgrade with no
-    block (verified live, "#54 S0" hermetic row); before the fix
-    portuale reported a residual conflict against keeper's unreachable
-    pin here too."""
-    args = ["--pretend", "dev-libs/needer"]
-    rust = _run([str(emerge_binary)], args, fixture_env)
-    assert rust.returncode == 0
-    assert rust.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/paired-2.0 [1.0] to {fixture_env["ROOT"]}',
-        f'[ebuild  N     ] dev-libs/needer-1.0 to {fixture_env["ROOT"]}',
-    ]
+    """The same pin when a requested package needs `>=dev-libs/paired-2.0`
+    (charter property 1, #1457)."""
+    rust = _run([str(emerge_binary)], ["--pretend", "dev-libs/needer"], fixture_env)
+    _refused_for_keeper(rust, "dev-libs/needer-1.0")
 
 
 @pytest.mark.parametrize("reversed_argv", [False, True], ids=["needer-first", "othermod-first"])
@@ -22024,34 +21985,15 @@ def test_needer_othermod_triangle_reports_the_installed_instance_conflict(
 
 
 @pytest.mark.parametrize("reversed_argv", [False, True], ids=["plainuser-first", "needer-first"])
-def test_solvable_installed_instance_collision_stays_silent(
-    emerge_binary, fixture_env, reversed_argv
-):
-    """#57 K2's regression guard (`#57 S0` cell e): `dev-libs/plainuser`
-    depends on a bare, unversioned `dev-libs/paired`, which the installed
-    1.0 satisfies, while `dev-libs/needer` forces `>=paired-2.0`. One
-    graphed instance (2.0) satisfies *every* hard parent atom, so Portage
-    `_solve_non_slot_operator_slot_conflicts` reconciles it silently --
-    Portage merges `U paired-2.0` plus both consumers, no block, rc 0, in
-    both argv orders (verified in the S0 run dir).
-
-    Portuale reaches the same output through the backtracker: the walk
-    records the collision, `collect_feedback`'s `slot_want` solvability
-    check finds 2.0 satisfies both wants, and the retry re-resolves the
-    bare atom under both constraints at once. This is the shape S1's new
-    installed-instance check must NOT turn into a block."""
-    args = ["--pretend", "dev-libs/plainuser", "dev-libs/needer"]
+def test_installed_pin_refuses_one_of_two_requests(emerge_binary, fixture_env, reversed_argv):
+    """`dev-libs/plainuser` accepts any `dev-libs/paired`, `dev-libs/needer` needs
+    2.0: 2.0 suits both, but the installed keeper needs 1.0. The refusal names
+    needer alone, in both argv orders (charter property 1, #1457)."""
+    names = ["dev-libs/plainuser", "dev-libs/needer"]
     if reversed_argv:
-        args = ["--pretend", "dev-libs/needer", "dev-libs/plainuser"]
-    rust = _run([str(emerge_binary)], args, fixture_env)
-    assert rust.returncode == 0
-    assert _SLOT_COLLISION_PREAMBLE not in rust.stdout
-    lines = rust.stdout.splitlines()
-    assert lines[0] == f'[ebuild     U  ] dev-libs/paired-2.0 [1.0] to {fixture_env["ROOT"]}'
-    assert sorted(lines[1:]) == [
-        f'[ebuild  N     ] dev-libs/needer-1.0 to {fixture_env["ROOT"]}',
-        f'[ebuild  N     ] dev-libs/plainuser-1.0 to {fixture_env["ROOT"]}',
-    ]
+        names.reverse()
+    rust = _run([str(emerge_binary)], ["--pretend", *names], fixture_env)
+    _refused_for_keeper(rust, "dev-libs/needer-1.0")
 
 
 def test_keeper_reachable_pin_breaks_an_explicit_upgrade_and_reports_it(
@@ -25588,7 +25530,7 @@ def test_or_choice_avoids_downgrade_into_the_graphed_update(
     `_downgrade_probe` forced True the same run merges nothing (the missed
     update the bug is about) -- which is what portuale did before #35.
     `--backtrack=0`: Portage fails with the partial `[ocaml-4.02.1,
-    labltk-8.06.0]`."""
+    labltk-8.06.0]`; portuale makes the same plan as with a budget (#1457)."""
     lablgl_deps = (
         ">=dev-libs/mlocaml-3.10.2:0/4.01.0= "
         "|| ( dev-libs/mllabltk:= <dev-libs/mlocaml-4.02 )"
@@ -25616,24 +25558,15 @@ def test_or_choice_avoids_downgrade_into_the_graphed_update(
             if "dev-libs/ml" in ln
         ]
 
-    rust = _b1_run(["--pretend", "--update", "--deep", "@world"], env, emerge_binary)
-    assert ml_merges(rust.stdout) == [
-        "dev-libs/mlocaml-4.02.1",
-        "dev-libs/mllabltk-8.06.0",
-        "dev-libs/mllablgl-1.05",
-    ], rust.stdout
-    assert "Multiple package instances" not in rust.stdout
-
-    tight = _run(
-        [str(emerge_binary)],
-        ["--pretend", "--update", "--deep", "--backtrack=0", "@world"],
-        env,
-    )
-    assert ml_merges(tight.stdout) == [
-        "dev-libs/mlocaml-4.02.1",
-        "dev-libs/mllabltk-8.06.0",
-    ], tight.stdout
-    assert "Multiple package instances" in tight.stdout
+    for budget in ([], ["--backtrack=0"]):
+        rust = _b1_run(["--pretend", "--update", "--deep", *budget, "@world"], env, emerge_binary)
+        assert rust.returncode == 0, rust.stdout
+        assert ml_merges(rust.stdout) == [
+            "dev-libs/mlocaml-4.02.1",
+            "dev-libs/mllabltk-8.06.0",
+            "dev-libs/mllablgl-1.05",
+        ], rust.stdout
+        assert "Multiple package instances" not in rust.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -26663,7 +26596,9 @@ def test_oracle_slotop_pin_gate_blocker_discard_probes(
     app-misc/bdprov-3 [2]`, `[uninstall] app-misc/bdprov-1`, `[blocks b]
     app-misc/bdprov:0`, `[ebuild rR] app-misc/bdcons-1`, no `causing
     rebuilds` block (new-slot arm, #269); `app-misc/bdprov` alone -> rc
-    0, `backtrack: 0/3`, the same rows minus the consumer rebuild."""
+    0, `backtrack: 0/3`, the same rows minus the consumer rebuild. There
+    portuale rebuilds the consumer too: the slot it was built against is
+    uninstalled (charter property 1, #1457)."""
     installed = [
         ("app-misc", "bdprov", "1", "0/1", {"EAPI": "8"}),
         ("app-misc", "bdprov", "2", "1/1", {"EAPI": "8"}),
@@ -26688,6 +26623,7 @@ def test_oracle_slotop_pin_gate_blocker_discard_probes(
     rust = _b1_run([*args, "app-misc/bdprov"], env, emerge_binary)
     assert _b1_merges(rust.stdout) == [
         f"[ebuild     U  ] app-misc/bdprov-3 [2] to {root}",
+        f"[ebuild   R    ] app-misc/bdcons-1 to {root}",
     ]
     assert "[uninstall     ] app-misc/bdprov-1 " in rust.stdout
 
@@ -30010,22 +29946,13 @@ def test_oracle_210_slot_change_reinstall_withheld_with_a_skip_notice(
     assert result.stderr == "", (extra_args, result.stderr)
 
 
-def test_oracle_210_slot_change_reinstall_ignores_a_noop_argument_consumer(
-    emerge_binary, fixture_env
-):
-    """Backlog #210 round 2 (Q2a): a top-level argument that settles
-    `AlreadyInstalled` is a no-op request, not a digraph node in Portage, so
-    its recorded pin never constrains the reinstall.
-
-    Same target shape as above but the consumer stays out of `@world`
-    and is passed as an argument instead. Portage 3.0.82.2 reinstalls the
-    target silently here (`[ebuild R]`, rc 0 -- the round-1 probe in
-    `g210-report.md` §S0, all three `T C` shapes byte-identical); the
-    constraint only fires once the required-set walk reaches the
-    consumer (the withhold cell above). Before the #210 fix portuale
-    matched Portage here only because the reinstall filled no constraint
-    source at all; the pin gates this shape stays silent.
-    """
+def test_210_a_slot_change_reinstall_waits_for_the_installed_consumers(emerge_binary, fixture_env):
+    """The ebuild of installed `reinstslottarget-1.0` moved from sub-slot 1 to 2, and
+    `--changed-slot` would reinstall it. The installed `reinstslotconsumer` needs
+    `:0/1` and so does its ebuild, so the target stays and the plan names the consumer
+    (charter property 1), here with the consumer given as an argument, above with the
+    consumer in @world. Before #1457, and in Portage (#210), the argument case
+    reinstalled the target and left the consumer unmet."""
     result = _run(
         [str(emerge_binary)],
         [
@@ -30037,9 +29964,11 @@ def test_oracle_210_slot_change_reinstall_ignores_a_noop_argument_consumer(
         fixture_env,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
-    assert result.stdout.splitlines() == [
-        f'[ebuild   R    ] dev-libs/reinstslottarget-1.0 [1.0] to {fixture_env["ROOT"]}',
-    ], result.stdout
+    assert "[ebuild" not in result.stdout, result.stdout
+    assert (
+        "    needs: dev-libs/reinstslottarget:0/1\n"
+        "    by:    dev-libs/reinstslotconsumer-1.0 (installed)\n"
+    ) in result.stdout, result.stdout
 
 
 def test_oracle_233_world_member_stale_slot_operator_dep_does_not_abort_world(
@@ -35500,13 +35429,18 @@ def test_f490_orphaned_version_pin_does_not_block_the_upgrade_like_portage(
     )
     assert result.returncode == 0, result.stderr
     root = fixture_env["ROOT"]
-    assert result.stdout.splitlines() == [
+    assert result.stdout.splitlines()[:4] == [
         f"[ebuild     U  ] dev-libs/f490-lib-2.0::testrepo [1.0::testrepo] to {root}",
         f"[ebuild     U  ] dev-libs/f490-top-2.0::testrepo [1.0::testrepo] to {root}",
         "",
         "Total: 2 packages (2 upgrades), Size of downloads: 0 KiB",
     ]
     assert result.stderr == ""
+    # The user is told what is left behind (#1457, charter property 5).
+    assert (
+        "  dev-libs/f490-cons-1.0: its dependency =dev-libs/f490-lib-1.0* is not satisfied by"
+        " dev-libs/f490-lib-2.0\n"
+    ) in result.stdout, result.stdout
 
 
 def _gx_unsat_abort(result, atom, parent, backtrack: bool = True):
@@ -38362,55 +38296,21 @@ def test_647_multi_version_virtual_feeds_the_plain_consumer_arm(
     ), got.stdout
 
 
-def test_650_bare_request_with_transient_merging_holds_the_fall_through(
-    emerge_binary, fixture_env
-):
-    """#650 guard leg (N1-form), re-pinned for #657: `emerge -pv
-    dev-libs/p650prov` (no `--update`). The transient `p650prov-5.44.0`
-    merges here where the cell skips it -- the recorded selection-side
-    divergence (S0 REPORT `LLM/evidence/2026-11-03-649/REPORT.md` §6 "N1 vs
-    N2 perl-row divergence"), NOT #650's scope. The virtuals' only
-    re-evaluating parent is the replacing transient itself, so Portage keeps
-    the installed arms (`dep_check.py:480/:531`, the `if not replacing`
-    bypass) and neither fall-through arm merges: one `U` row, both virtuals
-    kept (silent), no skip block, rc 0. `USE="-minimal%"` on the prov row:
-    `minimal` defaults off by profile-chain absence while the installed
-    5.42.2 records no USE, so the fresh resolution marks the flag changed.
-
-    Re-pinned 2026-11-05: this leg used to pin three rows (`N` enccore, `N`
-    thcore, `U` prov) as a "no change" guard. The bed disproves the two
-    fall-through rows for the no-fresh-puller shape: L0 real
-    `app-office_libreoffice.txt` / `media-gfx_gimp.txt` (run
-    `l0-20261105T191358Z`) merge perl-5.44.0 and carry no
-    `perl-core/Test-Harness` row, while Encode, which a fresh
-    `dev-perl/Archive-Zip` outside the transient pulls, does merge (that
-    shape stays pinned by the #656 tests and M6b/M5). Same graph as the Rust
-    test `bare_request_with_transient_merging_holds_the_fall_through`
-    (`crates/portage-repo/src/tests/tests_p650.rs`).
-    MUST NOT be `@world --update --deep`: the M4/M5b shapes upgrade the
-    virtual instead (the not-the-cell boundary pinned by the Rust `-uD`
-    tests in `tests_p647.rs`).
-    Deliberately unasserted: the backtrack counter."""
+def test_650_bare_request_holds_the_provider_for_an_installed_binding(emerge_binary, fixture_env):
+    """`emerge -pv dev-libs/p650prov` (no `--update`): 5.44.0 is visible, but the
+    installed `p650holder` needs `dev-libs/p650prov:0/5.42` and has no version for
+    another sub-slot, so 5.42.2 is reinstalled and the plan names the holder
+    (charter property 1). Before #1457, and in Portage, 5.44.0 was merged and the
+    holder left unmet. Neither virtual changes either way (#650, #657)."""
     root = fixture_env["ROOT"]
-    got = _run(
-        [str(emerge_binary)],
-        ["--pretend", "--verbose", "dev-libs/p650prov"],
-        fixture_env,
-    )
+    got = _run([str(emerge_binary)], ["--pretend", "--verbose", "dev-libs/p650prov"], fixture_env)
     assert got.returncode == 0, got.stdout
-    rows = [
-        ln.removesuffix(" 0 KiB")
-        for ln in got.stdout.splitlines()
-        if ln.startswith("[ebuild")
-    ]
+    rows = [ln.removesuffix(" 0 KiB") for ln in got.stdout.splitlines() if ln.startswith("[ebuild")]
     assert rows == [
-        # Trailing space: strip_zero_size_suffix keeps one space after a
-        # closing '"' (#469), so the USE row ends with '" ' here.
-        f'[ebuild     U  ] dev-libs/p650prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo] to {root} USE="-minimal%" ',
+        # `strip_zero_size_suffix` keeps one space after a closing quote.
+        f'[ebuild   R    ] dev-libs/p650prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
     ], got.stdout
-    assert (
-        "Total: 1 package (1 upgrade), Size of downloads: 0 KiB" in got.stdout
-    ), got.stdout
+    assert "    needs: dev-libs/p650prov:0/5.42\n    by:    dev-perl/p650holder-1 (installed)\n" in got.stdout
 
 
 def test_650_skipped_transient_holder_holds_the_installed_binding(
@@ -38472,7 +38372,11 @@ def test_650_skipped_transient_holder_holds_the_installed_binding(
 def test_651_bare_request_with_transient_merging_seeds_the_fall_through(
     emerge_binary, fixture_env
 ):
-    """#698 SUPERSEDES the R+skip posture below (charter, not Portage): both
+    """Since #1457 the provider stays: the installed `p656hold1..3` need
+    `=p651prov-5.42*`, have no version that accepts 5.44 and stay installed
+    (charter property 1). The skip block names them. Older text follows.
+
+    #698 SUPERSEDES the R+skip posture below (charter, not Portage): both
     kept virtuals have a route to 5.44 (`enc` 3.240.0, `th` 3.520.0 accept
     `=p651prov-5.44*`), so they upgrade with the provider and nothing is
     withheld: three `U` rows, no skip block. The text that follows records
@@ -38523,17 +38427,31 @@ def test_651_bare_request_with_transient_merging_seeds_the_fall_through(
     # Trailing space on the prov row: strip_zero_size_suffix keeps one
     # space after a closing '"' (#469).
     assert got.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/p651prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo] to {root} USE="-minimal%" ',
-        f"[ebuild     U  ] virtual/p651enc-3.240.0::testrepo [3.210.0-r2::testrepo] to {root}",
-        f"[ebuild     U  ] virtual/p651th-3.520.0::testrepo [3.500.0-r1::testrepo] to {root}",
+        f'[ebuild   R    ] dev-libs/p651prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
         "",
-        "Total: 3 packages (3 upgrades), Size of downloads: 0 KiB",
+        "Total: 1 package (1 reinstall), Size of downloads: 0 KiB",
+        "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:",
         "",
-        "NOTE: One or more installed packages keep a stale slot-operator binding that was not rebuilt:",
+        f"dev-libs/p651prov:0 for {root}/",
         "",
-        "  dev-perl/p651pin-1: its dependency dev-libs/p651prov:0/5.42= was built against a sub-slot dev-libs/p651prov-5.44.0 does not have, and no visible ebuild of it is left to rebuild it from",
+        "  dev-libs/p651prov-5.44.0:0/5.44 (ebuild)",
+        "    needs: =dev-libs/p651prov-5.42*",
+        "    by:    dev-perl/p656hold1-1 (installed)",
+        "    needs: =dev-libs/p651prov-5.42*",
+        "    by:    dev-perl/p656hold2-1 (installed)",
+        "    needs: =dev-libs/p651prov-5.42*",
+        "    by:    dev-perl/p656hold3-1 (installed)",
+        "    needs: dev-libs/p651prov:0/5.42",
+        "    by:    dev-perl/p651holder-1 (installed)",
         "",
-        "  Rebuild them once a visible version accepts the new provider, or unmerge them if they are unused.",
+        "  To let it move: emerge --unmerge dev-perl/p651holder dev-perl/p656hold1 dev-perl/p656hold2 dev-perl/p656hold3",
+        "",
+        "",
+        "!!! The following update(s) have been skipped due to unsatisfied dependencies",
+        "!!! triggered by backtracking:",
+        "",
+        f"virtual/p651enc:0 for {root}/",
+        f"virtual/p651th:0 for {root}/",
     ], got.stdout
 
 
@@ -38757,7 +38675,11 @@ def test_654_bare_try_and_foo_merge_no_seed_cores(
 def test_652_hform_upgrade_holds_th_while_encode_merges(
     emerge_binary, fixture_env
 ):
-    """#698 SUPERSEDES the R+skip expectation below (charter, not Portage):
+    """Since #1457 the provider stays, for the same three installed holders as in
+    `test_651_bare_request_with_transient_merging_seeds_the_fall_through`; the
+    new package merges beside it. Older text follows.
+
+    #698 SUPERSEDES the R+skip expectation below (charter, not Portage):
     every holder has a route, so the provider and both virtuals upgrade and
     `p652early` merges beside them (four rows, no skip block; the hold-back
     mechanics need a route-less holder, backlog #703).
@@ -38820,17 +38742,11 @@ def test_652_hform_upgrade_holds_th_while_encode_merges(
     # Trailing space on the prov row: strip_zero_size_suffix keeps one
     # space after a closing '"' (#469).
     assert rows == [
-        f'[ebuild     U  ] dev-libs/p651prov-5.44.0:0/5.44::testrepo [5.42.2:0/5.42::testrepo] to {root} USE="-minimal%" ',
-        f"[ebuild     U  ] virtual/p651th-3.520.0::testrepo [3.500.0-r1::testrepo] to {root}",
-        f"[ebuild     U  ] virtual/p651enc-3.240.0::testrepo [3.210.0-r2::testrepo] to {root}",
+        f'[ebuild   R    ] dev-libs/p651prov-5.42.2:0/5.42::testrepo to {root} USE="-minimal%" ',
         f"[ebuild  N     ] dev-perl/p652early-1::testrepo to {root}",
     ], got.stdout
-    assert (
-        "Total: 4 packages (3 upgrades, 1 new), Size of downloads: 0 KiB"
-        in got.stdout
-    ), got.stdout
-    # #698: every holder has a route, so nothing is withheld.
-    assert "skipped due to" not in got.stdout, got.stdout
+    assert "Total: 2 packages (1 new, 1 reinstall), Size of downloads: 0 KiB" in got.stdout
+    assert "    by:    dev-perl/p656hold1-1 (installed)\n" in got.stdout
 
 
 def test_656_pinned_transient_with_fresh_encode_consumer_holds_th(
@@ -40863,7 +40779,7 @@ def test_716_pubgrub_json_carries_what_a_plan_checker_needs(emerge_binary, fixtu
 
 
 _STALE_NOTE_765 = [
-    "NOTE: One or more installed packages keep a stale slot-operator binding that was not rebuilt:",
+    "NOTE: One or more installed packages are left with a dependency this plan does not meet:",
     "",
     "  dev-libs/p698reinst-1: its dependency =dev-libs/p569prov-5.42* is not satisfied by dev-libs/p569prov-5.44",
     "",
@@ -40891,46 +40807,28 @@ def _pinned_consumer_root_761(fixture_env, tmp_path):
 def _note_lines_761(text):
     """The stale-binding NOTE block of a plan's stdout, from its header to its last line."""
     lines = text.splitlines()
-    first = next((i for i, l in enumerate(lines) if l.startswith("NOTE: One or more installed packages keep a stale")), None)
+    first = next((i for i, l in enumerate(lines) if l.startswith("NOTE: One or more installed packages are left")), None)
     return [] if first is None else lines[first:first + len(_STALE_NOTE_765)]
 
 
-def test_761_a_stale_binding_the_plan_cannot_repair_is_named(emerge_binary, fixture_env, tmp_path):
-    """Backlog #761, charter property 5 ("every error names the cause and says at least one
-    thing the user can do"). The plan upgrades `dev-libs/p569prov` to 5.44 while the installed,
-    unreached `dev-libs/p698reinst-1` recorded the plain pin `=dev-libs/p569prov-5.42*` next to
-    its built `:0/5.42=`: no `||` arm lets it follow, so the rebuild that would repair the
-    binding is refused, and the run used to say nothing. Expected: a NOTE naming the consumer,
-    the first recorded atom, the provider version and what to do. rc stays 0, `--quiet` hides
-    it, and `--json` carries it as `stale-bindings` only when there is one. Since #793 (owner
-    Q1 (A), 2026-11-28) the witness is this scratch ROOT, not the shared VDB's `p569virt-1`:
-    its recorded `||` has an arm off the provider, so it is rebuilt and named nowhere (the
-    shared ROOT is checked at the end). The expected NOTE text is S0's capture on this root
-    (`LLM/evidence/02.793/before/witness-before.txt`)."""
+def test_761_a_consumer_outside_the_world_is_rebuilt_against_the_new_provider(
+    emerge_binary, fixture_env, tmp_path
+):
+    """The plan upgrades `dev-libs/p569prov` to 5.44. The installed
+    `dev-libs/p698reinst-1`, outside @world, recorded `=dev-libs/p569prov-5.42*`, and its
+    ebuild accepts 5.44, so the plan rebuilds it and nothing is left unmet (charter
+    property 1). Until #1457 the default solver only printed a NOTE about it (#761)."""
     env = _pinned_consumer_root_761(fixture_env, tmp_path)
     got = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/p569prov"], env)
     assert got.returncode == 0, (got.stdout, got.stderr)
-    assert _note_lines_761(got.stdout) == _STALE_NOTE_765, got.stdout
-    quiet = _run([str(emerge_binary)], ["--pretend", "--quiet", "--update", "dev-libs/p569prov"], env)
-    assert "stale slot-operator binding" not in quiet.stdout, quiet.stdout
-    doc = json.loads(
-        _run([str(emerge_binary)], ["--pretend", "--json", "--update", "dev-libs/p569prov"], env).stdout
-    )
-    assert doc["stale-bindings"] == [
-        {
-            "consumer": "dev-libs/p698reinst-1",
-            "atom": "=dev-libs/p569prov-5.42*",
-            "provider": "dev-libs/p569prov-5.44",
-        }
-    ], doc
-    plain = json.loads(_run([str(emerge_binary)], ["--pretend", "--json", "dev-libs/newpkg"], env).stdout)
-    assert "stale-bindings" not in plain, plain
-    shared = _run([str(emerge_binary)], ["--pretend", "--update", "dev-libs/p569prov"], fixture_env)
-    assert "p569virt-1: its dependency" not in shared.stdout, shared.stdout
+    root = env["ROOT"]
+    assert f"[ebuild     U  ] dev-libs/p569prov-5.44 [5.42] to {root}" in got.stdout
+    assert f"[ebuild   R    ] dev-libs/p698reinst-1 to {root}" in got.stdout
+    assert _note_lines_761(got.stdout) == [], got.stdout
 
 
-@pytest.mark.parametrize("solver", ["", "--solver=pubgrub"])
-def test_765_both_solvers_name_a_stale_binding_the_plan_cannot_repair(
+@pytest.mark.parametrize("solver", ["--solver=pubgrub"])
+def test_765_pubgrub_names_a_stale_binding_the_plan_does_not_repair(
     emerge_binary, fixture_env, tmp_path, solver
 ):
     """Backlog #765, charter property 5 ("every error names the cause and says at least one
@@ -40939,7 +40837,8 @@ def test_765_both_solvers_name_a_stale_binding_the_plan_cannot_repair(
     only with the default solver: the `--solver=pubgrub` bridge ran the same scan and dropped
     its refusals. Expected text: the #761 pin (`test_761_*`, same scratch ROOT), identical for
     both solvers. rc stays 0, `--quiet` hides it, `--json` carries `stale-bindings` only when
-    there is one. The pubgrub parameter proves it reached the bridge (`PORTUALE_PG_TRACE=1`
+    there is one. The default solver rebuilds the consumer instead (#1457); pubgrub has to
+    learn that (#1458). The pubgrub parameter proves it reached the bridge (`PORTUALE_PG_TRACE=1`
     writes `pg-*` trace lines there and none with the default solver)."""
     env = _pinned_consumer_root_761(fixture_env, tmp_path)
     args = [a for a in (solver, "--pretend") if a]
@@ -40948,7 +40847,7 @@ def test_765_both_solvers_name_a_stale_binding_the_plan_cannot_repair(
     assert bool(got.stderr.count("pg-")) == bool(solver), got.stderr[:300]
     assert _note_lines_761(got.stdout) == _STALE_NOTE_765, got.stdout
     quiet = _run([str(emerge_binary)], [*args, "--quiet", "--update", "dev-libs/p569prov"], env)
-    assert "stale slot-operator binding" not in quiet.stdout, quiet.stdout
+    assert "are left with a dependency" not in quiet.stdout, quiet.stdout
     doc = json.loads(
         _run([str(emerge_binary)], [*args, "--json", "--update", "dev-libs/p569prov"], env).stdout
     )

@@ -349,7 +349,7 @@ _VIRT_766 = "dev-libs/p569virt"
     pytest.param("outr", set(), {"dev-libs/p698rebuild"}, True, id="outr-rebuilt-outside-the-walk"),
     # Outside the walk, binding only in DEPEND: silent on both sides (Q-A (i)).
     pytest.param("bdout", set(), set(), True, id="bdout-depend-only-outside"),
-    # Outside the walk with a recorded pin and no `||`: refused on both sides, the tree is not asked.
+    # Outside the walk with a recorded pin the tree ebuild lets go: the default solver reinstalls it.
     pytest.param("outpin", {_REINST_PIN_766}, set(), True, id="outpin-pin-outside"),
     pytest.param("pull", {_PULL_766}, {_VIRT_766}, False, id="pull-walked-consumer"),
     # A consumer with no ebuild left: both name it (owner Q2(b)); the rows differ by contract.
@@ -381,6 +381,12 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
         # plan still upgrades (reversal filed as a backlog entry).
         assert res == (set(), set()), res
         assert not any(e["package"] == "p569prov" and e.get("outcome") == "upgrade" for e in res_doc["entries"])
+        return
+    if name == "outpin" and not solver:
+        # #1457: leaving the consumer without its provider is no end state. The fast plan and
+        # pubgrub only name it so far (#1458, #1460).
+        assert res == (set(), {"dev-libs/p698reinst", _VIRT_766}), res
+        assert fast == (rows, {_VIRT_766}), fast
         return
     assert _differences_766(fast, res) == {}
     extra = {_VIRT_766} if virt else set()
@@ -500,10 +506,10 @@ def test_781_a_plain_update_follows_a_provider_move_the_plan_requires(emerge_bin
     assert not any("p569prov" in r or "p569virt" in r or "p569pull-2" in r for r in rows), rows
     if solver:
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
-        assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
+        assert "are left with a dependency" not in run.stdout, run.stdout
     else:
         assert "needs: =dev-libs/p569prov-5.42*\n    by:    dev-libs/p573virt-1 " in run.stdout, run.stdout
-        assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
+        assert "are left with a dependency" not in run.stdout, run.stdout
 
 
 _A10_PIN_773 = ("dev-libs/p573virt", "=dev-libs/p569prov-5.42*", _NEW_766)
@@ -647,7 +653,7 @@ def test_791_pubgrub_holds_the_provider_a_pinned_consumer_cannot_follow(emerge_b
     if solver:
         assert "dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*" in run.stdout, run.stdout
         assert "No visible version of dev-libs/p573virt accepts dev-libs/p569prov-5.44." in run.stdout, run.stdout
-        assert "keep a stale slot-operator binding" not in run.stdout, run.stdout
+        assert "are left with a dependency" not in run.stdout, run.stdout
     else:
         assert "needs: =dev-libs/p569prov-5.42*\n" in run.stdout, run.stdout
 
