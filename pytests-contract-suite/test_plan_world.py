@@ -228,6 +228,10 @@ _ROOTS_766 = {
     # `i850`: `p850inst` is in the world (a depclean keeps it); `i850r`: it is not (a depclean removes it).
     "i850": (["dev-libs/p850tgt", "dev-libs/p850inst"],
              [("dev-libs/p850tgt-1", "", ""), ("dev-libs/p850inst-1", "!>=dev-libs/p850tgt-2", "")]),
+    "d773": (["dev-libs/p569prov", "dev-libs/p850tgt"],
+             [("dev-libs/p850tgt-0", "dev-libs/p573virt", ""), ("dev-libs/p573virt-1", _PIN_766, "")]),
+    "i850d": (["dev-libs/p850tgt"],
+              [("dev-libs/p850tgt-0", "dev-libs/p850inst", ""), ("dev-libs/p850inst-1", "!>=dev-libs/p850tgt-2", "")]),
     "i850r": (["dev-libs/p850tgt"],
               [("dev-libs/p850tgt-1", "", ""), ("dev-libs/p850inst-1", "!>=dev-libs/p850tgt-2", "")]),
     # #855: the world keeps an installed holder that blocks the only version of a world package.
@@ -258,10 +262,16 @@ def _root_766(fixture_env, tmp_path, name, kept=False):
     wfile = root / "var/lib/portage/world"
     wfile.write_text(wfile.read_text() + "".join(f"{w}\n" for w in world))
     seed_updates_record(root)
-    if kept:
+    if kept is True:
         # #1472: a consumer no set reaches holds nothing, so a test of the hold lists it in @world.
         atoms = [a for a in _KEPT_CONSUMERS if any(c.startswith(a + "-") for c, *_ in installed)]
         wfile.write_text(wfile.read_text() + "".join(f"{a}\n" for a in atoms if a not in world))
+    if kept == "vdb":
+        # Kept by a depclean but outside the fast plan's walk: the only package that needs it is in
+        # the world with no ebuild left.
+        atoms = [a for a in _KEPT_CONSUMERS if any(c.startswith(a + "-") for c, *_ in installed)]
+        wfile.write_text(wfile.read_text() + "dev-libs/p1473keep\n")
+        installed = [*installed, ("dev-libs/p1473keep-1", " ".join(atoms), "")]
     for cpv, rdepend, depend, *slot in installed:
         entry = root / "var/db/pkg" / cpv
         entry.mkdir(parents=True)
@@ -529,8 +539,9 @@ def test_773_a_consumer_whose_tree_pins_the_old_provider(mrg_binary, emerge_bina
     fast_doc, res_doc = _both_766(mrg_binary, emerge_binary, env, solver)
     bound = _bound_766(tmp_path / "root")
     fast, res = _view_766(fast_doc, bound, False), _view_766(res_doc, bound, True)
-    # The fast plan has no abandoned packages: it still keeps the provider.
-    assert fast == (set(), {"dev-libs/p573virt"}), fast
+    # #1473: the fast plan moves the provider too.
+    assert fast == ({("dev-libs/p573virt", _BIND_766, _NEW_766)}, {"dev-libs/p569virt"}), fast
+    assert any(e["package"] == "p569prov" and e.get("outcome") == "upgrade" for e in fast_doc["entries"])
     # #1472: both solvers move it and name the consumer; `p569virt-1` is rebuilt.
     named = "=dev-libs/p569prov-5.42*" if solver else _BIND_766  # each names one of the two atoms
     assert res == ({("dev-libs/p573virt", named, _NEW_766)}, {"dev-libs/p569virt"}), res
@@ -546,7 +557,7 @@ def test_777_the_fast_plan_names_the_provider_a_seeded_consumer_holds(mrg_binary
     stale only while the provider was still moving, is not rebuilt (nor `p569core`, which only its
     `||` arm pulled in). Before: no line named the hold, and the plan listed `R p569virt-1` and
     `N p569core-1.0` (`LLM/evidence/02.777/before/a10.fast-txt.out`)."""
-    env = _root_766(fixture_env, tmp_path, "a10")
+    env = _root_766(fixture_env, tmp_path, "a10", kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -574,7 +585,7 @@ def test_827_a_consumer_with_no_route_holds_the_provider_without_a_rebuild(mrg_b
     instead of a stale binding. The health checker then finds no new failure on the `-v --json`
     plan. Before: `U p569prov-5.44` with `p573virt-1` left unmet
     (`LLM/evidence/02.827/before/a10pin.health.txt`)."""
-    env = _root_766(fixture_env, tmp_path, "a10pin")
+    env = _root_766(fixture_env, tmp_path, "a10pin", kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -600,7 +611,7 @@ def test_841_a_provider_the_plan_requires_is_held_and_the_requirer_moves_to_the_
     on the `-v --json` plan. Before: `N p569pull-2` and `U p569prov-5.44` with `p573virt-1` left unmet
     (`LLM/evidence/02.841/before/pull.health.txt`). Same outcome as the default solver
     (`test_826_the_default_solver_installs_the_older_version_*`)."""
-    env = _root_766(fixture_env, tmp_path, "pull")
+    env = _root_766(fixture_env, tmp_path, "pull", kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -623,7 +634,7 @@ def test_841_a_package_with_no_version_that_accepts_the_hold_is_refused(mrg_bina
     plan prints no rows, exits 1 and names the package, the consumer and the provider, as the default
     solver does (`test_826_a_package_with_no_consistent_version_is_refused`). Before: a plan that
     upgraded the provider and left `p573virt-1` unmet."""
-    env = _root_766(fixture_env, tmp_path, "a826only")
+    env = _root_766(fixture_env, tmp_path, "a826only", kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert (run.returncode, run.stdout) == (1, ""), (run.stdout, run.stderr)
@@ -876,7 +887,7 @@ def test_837_the_fast_plan_hold_line_is_followed_by_the_action(mrg_binary, fixtu
     """Backlog #837, charter property 5. Root `a10pin`, `mrg --plan-world`: the line naming the hold
     is followed by one line with the action; a hold on a consumer the plan rebuilds (root `a10`) has
     none, since nothing needs unmerging there."""
-    env = _root_766(fixture_env, tmp_path, "a10pin")
+    env = _root_766(fixture_env, tmp_path, "a10pin", kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -1404,17 +1415,16 @@ def test_838_a_use_conditional_requirement_with_the_flag_on_is_seen(
     `health_checker.py --vdb`. Already right before #838 (S0: `LLM/evidence/02.838/before/use.*`). What it
     isolates: the requirement exists only through the enabled flag; the fixture with `-flag` plans
     `p838use-2` (mutation, run once: IUSE `-flag` in the ebuild and its cache entry).
-    #1472 (owner, 2026-12-28; a package no set needs holds nothing): both solvers take `p838use-2` and name `p573virt-1`; the fast plan holds."""
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): every planner takes `p838use-2` and names `p573virt-1`."""
     for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, "use"):
         assert text.returncode == 0, (label, text.stdout, text.stderr)
         built = _built_838(text)
-        if label != "fast":  # #1472
-            assert "dev-libs/p838use-2" in built, (label, built)
+        assert "dev-libs/p838use-2" in built, (label, built)
+        if label != "fast":
             _assert_left_behind(text.stdout)
             continue
-        assert "dev-libs/p838use-1" in built and "dev-libs/p838use-2" not in built, (label, built)
-        assert "p569prov-5.44" not in "".join(built), (label, built)
-        assert _new_failures_838(js, vdb) == [], label
+        assert "dev-libs/p569prov-5.44" in built, (label, built)
+        _assert_abandoned_1473(text.stderr, "p573virt")
 
 
 @pytest.mark.parametrize("name, older", [
@@ -1432,14 +1442,17 @@ def test_838_a_consumer_recording_two_pins_holds_both_providers(
     for the second: the plan moved both and left `p838dual-1` unmet (four findings,
     `LLM/evidence/02.838/before/dual.df.health.txt`). `dualb` has no package needing the move, `duala` has
     `p838b` outside the world.
-    #1472 (owner, 2026-12-28; a package no set needs holds nothing): `dualb` lists the consumer in @world; on `dual` and `duala` both solvers
-    move the providers and name it."""
+    #1472 (owner, 2026-12-28; a package no set needs holds nothing): `dualb` lists the consumer in @world; on `dual` and `duala` every planner
+    moves the providers and names it."""
     for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, name, kept=name == "dualb"):
         assert text.returncode == 0, (label, text.stdout, text.stderr)
         built = _built_838(text)
-        if name != "dualb" and label != "fast":  # #1472
+        if name != "dualb":  # #1472
             assert {"dev-libs/p569prov-5.44", "dev-libs/p569pull-2"} <= built, (label, built)
-            assert "\n  dev-libs/p838dual-1: its dependency " in text.stdout, (label, text.stdout)
+            if label == "fast":
+                _assert_abandoned_1473(text.stderr, "p838dual")
+            else:
+                assert "\n  dev-libs/p838dual-1: its dependency " in text.stdout, (label, text.stdout)
             continue
         assert not any(p.startswith(("dev-libs/p569prov-", "dev-libs/p838b-", "dev-libs/p569pull-2")) for p in built), (label, built)
         assert ("dev-libs/p569pull-1" in built) == older, (label, built)
@@ -1475,7 +1488,7 @@ def test_843_the_fast_plan_chooses_the_or_arm_against_the_held_provider(
     `p569virt-1` (`=p569prov-5.42* ... ~p569core-1.0`) is met by the held provider and `p569core` is not
     planned. The default solver's plan is the comparison (it never listed it). Before: `N p569core-1.0`
     (`LLM/evidence/02.841/after/pull.fast-txt.out`); health clean either way."""
-    env = _root_766(fixture_env, tmp_path, name)
+    env = _root_766(fixture_env, tmp_path, name, kept="vdb")
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
@@ -1783,3 +1796,62 @@ def test_856_a_planned_row_and_an_installed_package_a_depclean_keeps_never_meet(
         rows = [line for line in text.stdout.splitlines() if line.startswith("[uninstall")]
         assert (len(rows) == 1 and "p856kept-1" in rows[0]) == uninstalled, (label, text.stdout)
         assert _new_failures_838(js, vdb) == [], (root, label)
+
+
+# --- backlog #1473: the fast plan follows the abandoned rule of charter property 1 ------------------
+
+def _assert_abandoned_1473(stderr, consumer):
+    """The fast plan names the package nothing needs and the action."""
+    line = f"plan-world: nothing needs dev-libs/{consumer}, so it holds nothing back; emerge --depclean removes it"
+    assert line in stderr.splitlines(), stderr
+    assert "which the plan keeps" not in stderr, stderr
+
+
+def _fast_1473(mrg_binary, env):
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    return run
+
+
+@pytest.mark.parametrize("root, built", [
+    pytest.param("a10", "dev-libs/p569prov-5.44", id="recorded-binding"),
+    pytest.param("a10pin", "dev-libs/p569prov-5.44", id="recorded-pin"),
+    pytest.param("pull", "dev-libs/p569pull-2", id="required-by-a-package"),
+    pytest.param("a826only", "dev-libs/p826only-1", id="only-version-needs-the-new-provider"),
+    pytest.param("d773", "dev-libs/p569prov-5.44", id="abandoned-by-this-plan"),
+])
+def test_1473_the_fast_plan_holds_nothing_for_an_abandoned_consumer(mrg_binary, fixture_env, tmp_path, root, built):
+    run = _fast_1473(mrg_binary, _root_766(fixture_env, tmp_path, root))
+    assert built in _built_838(run), run.stdout
+    assert "dev-libs/p573virt-1" not in _built_838(run), run.stdout
+    _assert_abandoned_1473(run.stderr, "p573virt")
+
+
+@pytest.mark.parametrize("root, kept", [
+    pytest.param("a10pin", True, id="a10pin-in-world"),
+    *(pytest.param(r, "vdb", id=f"{r}-needed-by-a-world-package") for r in ("a10pin", "pull", "use", "dual")),
+])
+def test_1473_the_fast_plan_still_holds_for_a_consumer_a_depclean_keeps(
+        mrg_binary, fixture_env, tmp_path, root, kept):
+    env = _root_766(fixture_env, tmp_path, root, kept=kept)
+    run = _fast_1473(mrg_binary, env)
+    assert "p569prov-5.44" not in "".join(_built_838(run)), run.stdout
+    assert "nothing needs" not in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "-v", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
+
+
+def test_1473_the_fast_plan_unmerges_a_blocking_holder_the_plan_abandons(mrg_binary, fixture_env, tmp_path):
+    """Root `i850d`: only the recorded dependencies of the installed `p850tgt-0` (no ebuild left) name `p850inst-1`,
+    whose blocker matches `p850tgt-2`. The upgrade replaces that record, so nothing needs
+    `p850inst-1` at the end and it is unmerged in the same plan."""
+    env = _root_766(fixture_env, tmp_path, "i850d")
+    run = _fast_1473(mrg_binary, env)
+    assert "dev-libs/p850tgt-2" in _built_838(run), run.stdout
+    rows = [line for line in run.stdout.splitlines() if line.startswith("[uninstall")]
+    assert rows == ["[uninstall     ] dev-libs/p850inst-1:0"], run.stdout
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "-v", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
