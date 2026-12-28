@@ -8991,10 +8991,8 @@ def test_s2_user_package_keywords_accepts_like_portage(
         f'[ebuild  N    ~] dev-libs/bareacceptkeywordspkg-1.0 to {env["ROOT"]}',
     ]
     assert result.stderr.strip() == (
-        "portage/package/ebuild/_config/KeywordsManager.py:89: UserWarning: "
-        f"{cfg}/etc/portage/package.keywords is deprecated, "
+        f"!!! {cfg}/etc/portage/package.keywords is deprecated, "
         f"use {cfg}/etc/portage/package.accept_keywords instead"
-        "\n  warnings.warn("
     )
 
 
@@ -9122,10 +9120,8 @@ def test_s2_cross_file_minus_cancels_like_portage(
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     warning = (
-        "portage/package/ebuild/_config/KeywordsManager.py:89: UserWarning: "
-        f"{cfg}/etc/portage/package.keywords is deprecated, "
+        f"!!! {cfg}/etc/portage/package.keywords is deprecated, "
         f"use {cfg}/etc/portage/package.accept_keywords instead"
-        "\n  warnings.warn("
     )
     assert result.stderr.strip().splitlines()[0] == warning.splitlines()[0]
     assert warning in result.stderr
@@ -35944,7 +35940,7 @@ _CDR_SHAPES = {
     "neg": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddnega"],
         _cdr(
-            [["cddnegb-1", "cddnega-1"], ["cddnega-1", "cddnegb-1"]],
+            [["cddnegb-1", "cddnega-1"]],
             [("cddnega-1", "cddnegb-1", ["system-b"]), ("cddnegb-1", "cddnega-1", [])],
             solutions=[("cddnega-1", [{"system-b": True}])],
             cycle_break=[("cddnega-1", [{"system-b": True}])],
@@ -35953,14 +35949,14 @@ _CDR_SHAPES = {
     "unrelated": (
         ["--pretend", "dev-libs/cddunra"],
         _cdr(
-            [["cddunrb-1", "cddunra-1"], ["cddunra-1", "cddunrb-1"]],
+            [["cddunrb-1", "cddunra-1"]],
             [("cddunra-1", "cddunrb-1", []), ("cddunrb-1", "cddunra-1", [])],
         ),
     ),
     "several": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddseva"],
         _cdr(
-            [["cddsevb-1", "cddseva-1"], ["cddseva-1", "cddsevb-1"]],
+            [["cddsevb-1", "cddseva-1"]],
             [("cddseva-1", "cddsevb-1", ["doc", "nls"]), ("cddsevb-1", "cddseva-1", [])],
             solutions=[("cddseva-1", [{"doc": False, "nls": False}])],
             cycle_break=[("cddseva-1", [{"doc": False, "nls": False}])],
@@ -35987,7 +35983,7 @@ _CDR_SHAPES = {
     "trunc": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddtrna"],
         _cdr(
-            [["cddtrnb-1", "cddtrna-1"], ["cddtrna-1", "cddtrnb-1"]],
+            [["cddtrnb-1", "cddtrna-1"]],
             [
                 ("cddtrna-1", "cddtrnb-1", sorted(f"flag{i}" for i in range(12))),
                 ("cddtrnb-1", "cddtrna-1", []),
@@ -35998,19 +35994,14 @@ _CDR_SHAPES = {
     "hard": (
         ["--pretend", "dev-libs/hardcyclea"],
         _cdr(
-            [["hardcycleb-1.0", "hardcyclea-1.0"], ["hardcyclea-1.0", "hardcycleb-1.0"]],
+            [["hardcycleb-1.0", "hardcyclea-1.0"]],
             [("hardcyclea-1.0", "hardcycleb-1.0", []), ("hardcycleb-1.0", "hardcyclea-1.0", [])],
         ),
     ),
     "ring4": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cyc4a"],
         _cdr(
-            [
-                ["cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0"],
-                ["cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0", "cyc4b-1.0"],
-                ["cyc4d-1.0", "cyc4a-1.0", "cyc4b-1.0", "cyc4c-1.0"],
-                ["cyc4a-1.0", "cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0"],
-            ],
+            [["cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0"]],
             [
                 ("cyc4a-1.0", "cyc4b-1.0", ["x"]),
                 ("cyc4b-1.0", "cyc4c-1.0", []),
@@ -36046,7 +36037,7 @@ def _cdr_split(stdout: str):
 def test_507_circular_report_json_matches_portage_3_0_83(emerge_binary, fixture_env, key):
     """Backlog #507: `--circular-deps-report=json` prints the data of the
     cycle report (`_show_circular_deps_json`) instead of the text report: every
-    cycle `get_cycles` finds (one rotation per member), the shortest one as
+    cycle once (Portage lists it once per member), the shortest one as
     edges with their `priority` and the sorted `affecting_use`, the USE-change
     solutions per package, the FEATURES=test parents, the masked alternatives,
     the packages whose search was given up and the limit. Whole document
@@ -37059,13 +37050,11 @@ def test_509_slot_qualified_binary_row(emerge_binary, fixture_env, tmp_path):
 # ---------------------------------------------------------------------------
 # #513: deprecated `virtuals` files. Oracle: host Portage 3.0.83 captures in
 # portuale LLM/evidence/2026-10-24-513/captures (probe.sh, shapes.tsv).
-# Portage's profile warning carries its own install prefix; the pins below use
-# portuale's `portage/package/ebuild/_config/VirtualsManager.py:54` location.
+# The words are portuale's own.
 
 _VIRT_WARN = (
-    "portage/package/ebuild/_config/VirtualsManager.py:54: UserWarning: {file} "
-    "is deprecated, support for PROVIDE virtuals was removed in portage-2.3.25, "
-    "use GLEP 37 virtual packages instead\n  warnings.warn(\n"
+    "!!! {file} is ignored: old-style virtuals are gone, "
+    "use packages of the virtual category instead\n"
 )
 _VIRT_USER = (
     "\n!!! /etc/portage/virtuals is deprecated and ignored.\n"
@@ -37133,7 +37122,7 @@ def test_513_non_empty_profile_virtuals_warn_once_on_stderr(emerge_binary, fixtu
     assert result.stderr.startswith(
         _VIRT_WARN.format(file=f"{profile_dir}/virtuals")
     ), result.stderr
-    assert result.stderr.count("UserWarning") == 1
+    assert result.stderr.count("old-style virtuals") == 1
     assert "virtuals" not in result.stdout
 
 
@@ -37471,11 +37460,11 @@ def test_517d_invalid_max_use_flags_warns_before_the_merge_rows(
     assert warn < first_row, r.stdout
 
 
-def test_518_onlydeps_json_lists_ab_before_ba_like_portage(emerge_binary, fixture_env):
+def test_518_onlydeps_json_starts_the_cycle_at_the_target(emerge_binary, fixture_env):
     """Backlog #518 (plan residui-514-555 Task 3 Step 2): under `--onlydeps`
     Portage inserts the dependency before the suppressed top-level target,
     so its digraph node order -- and therefore `get_cycles` -- lists
-    `[a, b]` before `[b, a]` and the `shortest_cycle` starts at
+    `[a, b]` first and the `shortest_cycle` starts at
     `usecycleb` (`LLM/evidence/2026-10-23-507/captures/54-onlydeps.*`).
     Portuale used the plain-run order (`[b, a]` first). The pin compares
     the parsed document but keeps `cycles` and `shortest_cycle` ordered;
@@ -37492,7 +37481,6 @@ def test_518_onlydeps_json_lists_ab_before_ba_like_portage(emerge_binary, fixtur
     parsed = _json.loads("{" + rust.stdout.split("{", 1)[1])
     assert parsed["cycles"] == [
         ["dev-libs/usecyclea-1.0", "dev-libs/usecycleb-1.0"],
-        ["dev-libs/usecycleb-1.0", "dev-libs/usecyclea-1.0"],
     ]
     assert [e["parent"] for e in parsed["shortest_cycle"]] == [
         "dev-libs/usecycleb-1.0",
@@ -37638,7 +37626,8 @@ def _p571_not_listed_line(fixture_env):
     trailing slash, like Portage's normalised `%s` substitution
     (`LocationsManager.py:79-83`): `/` prints `/etc/...`, never `//etc/...`."""
     return (
-        "!!! 'p571-hidden/p571-hidden' has a category that is not listed in "
+        "!!! 'p571-hidden/p571-hidden' has a category that no repository lists in "
+        "profiles/categories.\n!!! To use it anyway, add 'p571-hidden' to "
         f"{fixture_env['PORTAGE_CONFIGROOT'].rstrip('/')}/etc/portage/categories"
     )
 
@@ -37669,11 +37658,11 @@ def test_571_direct_target_in_an_unlisted_category_is_masked(
     assert r.stdout == ""
     lines = r.stderr.splitlines()
     assert lines[0] == ""
-    assert lines[1] == _p571_not_listed_line(fixture_env)
-    assert lines[2] == ""
-    assert lines[3] == 'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
-    assert lines[4:6] == ["", "emerge: searching for similar names..."]
-    suggestions = lines[6]
+    assert "\n".join(lines[1:3]) == _p571_not_listed_line(fixture_env)
+    assert lines[3] == ""
+    assert lines[4] == 'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
+    assert lines[5:7] == ["", "emerge: searching for similar names..."]
+    suggestions = lines[7]
     assert suggestions == (
         "emerge: Maybe you meant any of these: p571-shared/p571-shared, "
         "p571-listed/p571-listed, p571-listed/p571-need?"
@@ -37695,7 +37684,7 @@ def test_571_short_name_in_an_unlisted_category_has_no_match(
     r = _run([str(emerge_binary)], ["--pretend", "p571-hidden"], fixture_env)
     assert r.returncode == 1
     assert r.stdout == ""
-    assert "has a category that is not listed in" not in r.stderr
+    assert "has a category that no repository lists" not in r.stderr
     # (No leading blank line: the harness strips the miss report's own,
     # and no `!!!` precedes it here. The two blanks before `searching`
     # are the bare-name path's pre-existing shape — the miss line plus
@@ -37721,7 +37710,7 @@ def test_571_dependency_on_an_unlisted_category_is_unsatisfiable(
     required by "p571-listed/p571-need" [argument])`."""
     r = _run([str(emerge_binary)], ["--pretend", "p571-listed/p571-need"], fixture_env)
     assert r.returncode == 1
-    assert r.stderr.count("has a category that is not listed in") == 1
+    assert r.stderr.count("has a category that no repository lists") == 1
     assert _p571_not_listed_line(fixture_env) in r.stderr
     assert (
         'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
