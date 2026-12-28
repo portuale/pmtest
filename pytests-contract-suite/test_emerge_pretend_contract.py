@@ -8991,10 +8991,8 @@ def test_s2_user_package_keywords_accepts_like_portage(
         f'[ebuild  N    ~] dev-libs/bareacceptkeywordspkg-1.0 to {env["ROOT"]}',
     ]
     assert result.stderr.strip() == (
-        "portage/package/ebuild/_config/KeywordsManager.py:89: UserWarning: "
-        f"{cfg}/etc/portage/package.keywords is deprecated, "
+        f"!!! {cfg}/etc/portage/package.keywords is deprecated, "
         f"use {cfg}/etc/portage/package.accept_keywords instead"
-        "\n  warnings.warn("
     )
 
 
@@ -9122,10 +9120,8 @@ def test_s2_cross_file_minus_cancels_like_portage(
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     warning = (
-        "portage/package/ebuild/_config/KeywordsManager.py:89: UserWarning: "
-        f"{cfg}/etc/portage/package.keywords is deprecated, "
+        f"!!! {cfg}/etc/portage/package.keywords is deprecated, "
         f"use {cfg}/etc/portage/package.accept_keywords instead"
-        "\n  warnings.warn("
     )
     assert result.stderr.strip().splitlines()[0] == warning.splitlines()[0]
     assert warning in result.stderr
@@ -13399,30 +13395,21 @@ def _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild):
 @pytest.mark.parametrize(
     ("orphan_rdepend", "orphan_ebuild", "order"),
     [
-        (">=sys-libs/glibc-2.0", False, ["y", "glibc", "x"]),
+        (">=sys-libs/glibc-2.0", False, ["y", "x", "glibc"]),
         ("", False, ["y", "x", "glibc"]),
         (">=sys-libs/glibc-2.0", True, ["y", "x", "glibc"]),
     ],
     ids=["noebuild-libc", "noebuild-plain", "ebuild-libc"],
 )
-def test_625a_installed_package_without_ebuild_keeps_its_libc_edge(
+def test_625a_the_libc_atom_added_at_merge_time_orders_nothing(
     emerge_binary, tmp_path, orphan_rdepend, orphan_ebuild, order
 ):
-    """Backlog #625(a), the fixture-level pin of #624. An installed
-    package with no ebuild keeps its vdb dependencies (Portage
-    `FakeVartree._aux_get_wrapper`, `FakeVartree.py:132-159`: no ebuild,
-    so no dynamic deps replace them), so `dev-libs/orphan`'s
-    `>=sys-libs/glibc-2.0` is a runtime edge that puts the glibc
-    reinstall before the `x` upgrade that needs `orphan`. The libc-first
-    rule does not move an `R` libc (`depgraph.py:9639-9668` only seeds a
-    libc version not yet installed), so without that edge, or once an
-    ebuild replaces the vdb deps, glibc merges last.
-
-    Expected orders from Portage 3.0.83's own ResolverPlayground
-    (`3rdparty/portage`, same tree, installed set and world, request
-    `dev-libs/x dev-libs/y sys-libs/glibc`, no options), recorded in
-    `LLM/evidence/2026-11-06-sweep/625a/` (probe script + output):
-    `[y-1, glibc-2.0, x-1]`, `[y-1, x-1, glibc-2.0]`, `[y-1, x-1, glibc-2.0]`."""
+    """#625(a), #1192: every merge adds `>=<libc>-<version>` to the record's
+    RDEPEND. It says what the package was built with, not what the ebuild
+    needs, so it moves no merge, whether the ebuild is still in the tree or
+    not. Portage 3.0.83 orders glibc before `x` when it is not
+    (`LLM/evidence/2026-11-06-sweep/625a/`), so its order changes when a tree
+    sync drops an old ebuild."""
     env = _libc_noebuild_tree(tmp_path, orphan_rdepend, orphan_ebuild)
     rust = _run(
         [str(emerge_binary)],
@@ -19129,6 +19116,19 @@ def test_508_depclean_names_the_whole_cycle_in_a_notice(emerge_binary, fixture_e
         "Required packages:    3",
         "Number to remove:     0",
     ]
+
+
+def test_1192_a_cycle_world_wants_gets_no_removal_command(emerge_binary, fixture_env, tmp_path):
+    """The other member of the cycle is in world: the user wants it, so the
+    cycle is not "only required by itself" and no command to remove it all is
+    offered (Portage offers it)."""
+    env = _cycle_depclean_env(
+        fixture_env, tmp_path, {**_CYCLE_PAIR, "dccycw": ""}, ["dccycw", "dccycb"]
+    )
+    result = _run([str(emerge_binary)], ["--pretend", "--depclean", "dev-libs/dccyca"], env)
+    assert result.returncode == 0, result.stderr
+    assert "Pass all of them at once" not in result.stdout
+    assert ">>> No packages selected for removal by depclean" in result.stdout
 
 
 def test_508_notice_follows_the_pulled_in_block_under_verbose(emerge_binary, fixture_env, tmp_path):
@@ -35944,7 +35944,7 @@ _CDR_SHAPES = {
     "neg": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddnega"],
         _cdr(
-            [["cddnegb-1", "cddnega-1"], ["cddnega-1", "cddnegb-1"]],
+            [["cddnegb-1", "cddnega-1"]],
             [("cddnega-1", "cddnegb-1", ["system-b"]), ("cddnegb-1", "cddnega-1", [])],
             solutions=[("cddnega-1", [{"system-b": True}])],
             cycle_break=[("cddnega-1", [{"system-b": True}])],
@@ -35953,14 +35953,14 @@ _CDR_SHAPES = {
     "unrelated": (
         ["--pretend", "dev-libs/cddunra"],
         _cdr(
-            [["cddunrb-1", "cddunra-1"], ["cddunra-1", "cddunrb-1"]],
+            [["cddunrb-1", "cddunra-1"]],
             [("cddunra-1", "cddunrb-1", []), ("cddunrb-1", "cddunra-1", [])],
         ),
     ),
     "several": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddseva"],
         _cdr(
-            [["cddsevb-1", "cddseva-1"], ["cddseva-1", "cddsevb-1"]],
+            [["cddsevb-1", "cddseva-1"]],
             [("cddseva-1", "cddsevb-1", ["doc", "nls"]), ("cddsevb-1", "cddseva-1", [])],
             solutions=[("cddseva-1", [{"doc": False, "nls": False}])],
             cycle_break=[("cddseva-1", [{"doc": False, "nls": False}])],
@@ -35987,7 +35987,7 @@ _CDR_SHAPES = {
     "trunc": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cddtrna"],
         _cdr(
-            [["cddtrnb-1", "cddtrna-1"], ["cddtrna-1", "cddtrnb-1"]],
+            [["cddtrnb-1", "cddtrna-1"]],
             [
                 ("cddtrna-1", "cddtrnb-1", sorted(f"flag{i}" for i in range(12))),
                 ("cddtrnb-1", "cddtrna-1", []),
@@ -35998,19 +35998,14 @@ _CDR_SHAPES = {
     "hard": (
         ["--pretend", "dev-libs/hardcyclea"],
         _cdr(
-            [["hardcycleb-1.0", "hardcyclea-1.0"], ["hardcyclea-1.0", "hardcycleb-1.0"]],
+            [["hardcycleb-1.0", "hardcyclea-1.0"]],
             [("hardcyclea-1.0", "hardcycleb-1.0", []), ("hardcycleb-1.0", "hardcyclea-1.0", [])],
         ),
     ),
     "ring4": (
         ["--pretend", "--autounmask-use=n", "dev-libs/cyc4a"],
         _cdr(
-            [
-                ["cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0"],
-                ["cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0", "cyc4b-1.0"],
-                ["cyc4d-1.0", "cyc4a-1.0", "cyc4b-1.0", "cyc4c-1.0"],
-                ["cyc4a-1.0", "cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0"],
-            ],
+            [["cyc4b-1.0", "cyc4c-1.0", "cyc4d-1.0", "cyc4a-1.0"]],
             [
                 ("cyc4a-1.0", "cyc4b-1.0", ["x"]),
                 ("cyc4b-1.0", "cyc4c-1.0", []),
@@ -36046,7 +36041,7 @@ def _cdr_split(stdout: str):
 def test_507_circular_report_json_matches_portage_3_0_83(emerge_binary, fixture_env, key):
     """Backlog #507: `--circular-deps-report=json` prints the data of the
     cycle report (`_show_circular_deps_json`) instead of the text report: every
-    cycle `get_cycles` finds (one rotation per member), the shortest one as
+    cycle once (Portage lists it once per member), the shortest one as
     edges with their `priority` and the sorted `affecting_use`, the USE-change
     solutions per package, the FEATURES=test parents, the masked alternatives,
     the packages whose search was given up and the limit. Whole document
@@ -37059,13 +37054,11 @@ def test_509_slot_qualified_binary_row(emerge_binary, fixture_env, tmp_path):
 # ---------------------------------------------------------------------------
 # #513: deprecated `virtuals` files. Oracle: host Portage 3.0.83 captures in
 # portuale LLM/evidence/2026-10-24-513/captures (probe.sh, shapes.tsv).
-# Portage's profile warning carries its own install prefix; the pins below use
-# portuale's `portage/package/ebuild/_config/VirtualsManager.py:54` location.
+# The words are portuale's own.
 
 _VIRT_WARN = (
-    "portage/package/ebuild/_config/VirtualsManager.py:54: UserWarning: {file} "
-    "is deprecated, support for PROVIDE virtuals was removed in portage-2.3.25, "
-    "use GLEP 37 virtual packages instead\n  warnings.warn(\n"
+    "!!! {file} is ignored: old-style virtuals are gone, "
+    "use packages of the virtual category instead\n"
 )
 _VIRT_USER = (
     "\n!!! /etc/portage/virtuals is deprecated and ignored.\n"
@@ -37133,7 +37126,7 @@ def test_513_non_empty_profile_virtuals_warn_once_on_stderr(emerge_binary, fixtu
     assert result.stderr.startswith(
         _VIRT_WARN.format(file=f"{profile_dir}/virtuals")
     ), result.stderr
-    assert result.stderr.count("UserWarning") == 1
+    assert result.stderr.count("old-style virtuals") == 1
     assert "virtuals" not in result.stdout
 
 
@@ -37471,11 +37464,11 @@ def test_517d_invalid_max_use_flags_warns_before_the_merge_rows(
     assert warn < first_row, r.stdout
 
 
-def test_518_onlydeps_json_lists_ab_before_ba_like_portage(emerge_binary, fixture_env):
+def test_518_onlydeps_json_starts_the_cycle_at_the_target(emerge_binary, fixture_env):
     """Backlog #518 (plan residui-514-555 Task 3 Step 2): under `--onlydeps`
     Portage inserts the dependency before the suppressed top-level target,
     so its digraph node order -- and therefore `get_cycles` -- lists
-    `[a, b]` before `[b, a]` and the `shortest_cycle` starts at
+    `[a, b]` first and the `shortest_cycle` starts at
     `usecycleb` (`LLM/evidence/2026-10-23-507/captures/54-onlydeps.*`).
     Portuale used the plain-run order (`[b, a]` first). The pin compares
     the parsed document but keeps `cycles` and `shortest_cycle` ordered;
@@ -37492,7 +37485,6 @@ def test_518_onlydeps_json_lists_ab_before_ba_like_portage(emerge_binary, fixtur
     parsed = _json.loads("{" + rust.stdout.split("{", 1)[1])
     assert parsed["cycles"] == [
         ["dev-libs/usecyclea-1.0", "dev-libs/usecycleb-1.0"],
-        ["dev-libs/usecycleb-1.0", "dev-libs/usecyclea-1.0"],
     ]
     assert [e["parent"] for e in parsed["shortest_cycle"]] == [
         "dev-libs/usecycleb-1.0",
@@ -37638,7 +37630,8 @@ def _p571_not_listed_line(fixture_env):
     trailing slash, like Portage's normalised `%s` substitution
     (`LocationsManager.py:79-83`): `/` prints `/etc/...`, never `//etc/...`."""
     return (
-        "!!! 'p571-hidden/p571-hidden' has a category that is not listed in "
+        "!!! 'p571-hidden/p571-hidden' has a category that no repository lists in "
+        "profiles/categories.\n!!! To use it anyway, add 'p571-hidden' to "
         f"{fixture_env['PORTAGE_CONFIGROOT'].rstrip('/')}/etc/portage/categories"
     )
 
@@ -37669,11 +37662,11 @@ def test_571_direct_target_in_an_unlisted_category_is_masked(
     assert r.stdout == ""
     lines = r.stderr.splitlines()
     assert lines[0] == ""
-    assert lines[1] == _p571_not_listed_line(fixture_env)
-    assert lines[2] == ""
-    assert lines[3] == 'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
-    assert lines[4:6] == ["", "emerge: searching for similar names..."]
-    suggestions = lines[6]
+    assert "\n".join(lines[1:3]) == _p571_not_listed_line(fixture_env)
+    assert lines[3] == ""
+    assert lines[4] == 'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
+    assert lines[5:7] == ["", "emerge: searching for similar names..."]
+    suggestions = lines[7]
     assert suggestions == (
         "emerge: Maybe you meant any of these: p571-shared/p571-shared, "
         "p571-listed/p571-listed, p571-listed/p571-need?"
@@ -37695,7 +37688,7 @@ def test_571_short_name_in_an_unlisted_category_has_no_match(
     r = _run([str(emerge_binary)], ["--pretend", "p571-hidden"], fixture_env)
     assert r.returncode == 1
     assert r.stdout == ""
-    assert "has a category that is not listed in" not in r.stderr
+    assert "has a category that no repository lists" not in r.stderr
     # (No leading blank line: the harness strips the miss report's own,
     # and no `!!!` precedes it here. The two blanks before `searching`
     # are the bare-name path's pre-existing shape — the miss line plus
@@ -37721,7 +37714,7 @@ def test_571_dependency_on_an_unlisted_category_is_unsatisfiable(
     required by "p571-listed/p571-need" [argument])`."""
     r = _run([str(emerge_binary)], ["--pretend", "p571-listed/p571-need"], fixture_env)
     assert r.returncode == 1
-    assert r.stderr.count("has a category that is not listed in") == 1
+    assert r.stderr.count("has a category that no repository lists") == 1
     assert _p571_not_listed_line(fixture_env) in r.stderr
     assert (
         'emerge: there are no ebuilds to satisfy "p571-hidden/p571-hidden".'
@@ -38925,14 +38918,11 @@ def test_656_pinned_transient_with_fresh_encode_consumer_holds_th(
         in got.stdout
     )
     assert (
-        f"    =dev-libs/p651prov-5.42* required by (virtual/p651enc-3.210.0-r2:0/0::testrepo, installed in '{root}') USE=\"\"\n"
+        f"    =dev-libs/p651prov-5.42* required by (virtual/p651th-3.500.0-r1:0/0::testrepo, installed in '{root}') USE=\"\"\n"
         in got.stdout
     )
-    # Same-reason parents collapse to one representative plus the omission
-    # tail (the #62 slotconfgroup precedent): the TH arm rides behind it.
-    # Which arm is first-walked is walk-order display, verdict-neutral --
-    # host Portage shows the TH arm here where portuale shows Encode.
-    assert "    (and 1 more with the same problem)\n" in got.stdout
+    # The Encode virtual is served by the merged `p651enccore`: it blocks nothing.
+    assert "virtual/p651enc-" not in got.stdout
 
 
 def test_601_masked_installed_provider_keeps_the_rebuild_display(
@@ -39926,27 +39916,20 @@ def _604_block(stdout):
             "5.44": {("dev-libs/w604force-1", "5.44"), ("virtual/w604va-1", "5.44")},
         }),
         (False, "w604paror", {
-            "5.42": {("dev-libs/w604paror-1", "5.42"), ("virtual/w604va-1", "5.42")},
+            "5.42": {("dev-libs/w604paror-1", "5.42")},
             "5.44": {("dev-libs/w604force-1", "5.44"), ("virtual/w604va-1", "5.44")},
         }),
     ],
     ids=["A-installed-virtual-plain", "B-merged-virtual-plain",
          "C-installed-virtual-or", "D-merged-virtual-or"],
 )
-def test_604_virtual_leak_follows_the_atom_intern_key(
+def test_604_a_virtual_takes_no_atom_from_its_parent(
     emerge_binary, fixture_env, tmp_path, virtual_installed, parent, expected
 ):
-    """#604, quirk Q19: Portage keeps a virtual's child atom when its `id()` is
-    among the atoms chosen in the parent's disjunctive `dep_check`
-    (`depgraph.py` 6122-6167); interning makes atoms with one intern key one
-    object (`dep/__init__.py` 1577-1595: text, EAPI, ...). Only the parent's
-    `||` groups and virtual atoms share that call (`depgraph.py` 4872-4904);
-    the parent's atoms carry its EAPI, an installed virtual's carry none
-    (`dep_check.py` 866-871), a merge-bound virtual's its own. So the leak
-    reaches only shape D, the merge-bound virtual of the parent's EAPI under a
-    parent that picks `=w604prov-5.42*` in its own `||`. portuale leaked the
-    parent's atoms into the installed virtual (A, C; plus a second conflict
-    block) and missed D.
+    """#604: a virtual is a parent only of the arm it chose itself. Portage
+    also gives a merge-bound virtual (shape D) the atom its parent picked in
+    its own `||`, because equal atoms are one object there (quirk Q19,
+    `depgraph.py` 6122-6167); portuale does not copy that.
 
     Oracle: host Portage 3.0.83, `emerge -p --backtrack=0 --verbose-conflicts
     dev-libs/w604force dev-libs/<parent>` on an ad-hoc ROOT holding the same
@@ -39986,9 +39969,9 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
     =5.38* )`), both installed; `p590vpull-2` needs `=p590vprov-5.44*`. In
     complete mode `p590vva` picks `=5.44*`, which the graph satisfies, so it is
     a parent of the 5.44 node (`depgraph.py` 8799-8809 sends only
-    graph-unsatisfied dependencies to the vdb test); it keeps `=5.42*` through
-    the Q19 leak. Both conflict choices then carry two atoms, 5.42 is masked
-    first, and the search takes 5 tries on Portage 3.0.84. portuale dropped the `=5.44*` row
+    graph-unsatisfied dependencies to the vdb test). Portage also lists
+    `p590vva` under 5.42, which it does not need (quirk Q19); portuale does not.
+    The search takes 5 tries on Portage 3.0.84. portuale dropped the `=5.44*` row
     and printed 2/20 before the backtracking mask changes.
 
     Oracle: host Portage 3.0.83, same argv, ad-hoc ROOT with the same vdb
@@ -40006,12 +39989,9 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
     assert _b1_merges(got.stdout) == [
         f"[ebuild  N     ] dev-libs/p590vpull-1 to {root}"
     ], got.stdout
-    for vv in ("p590vva", "p590vvb"):
-        line = (
-            "    needs: =dev-libs/p590vprov-5.42*\n"
-            f"    by:    virtual/{vv}-1 (installed)\n"
-        )
-        assert line in got.stdout, (line, got.stdout)
+    needs = "    needs: =dev-libs/p590vprov-5.42*\n    by:    virtual/{}-1 (installed)\n"
+    assert needs.format("p590vvb") in got.stdout, got.stdout
+    assert needs.format("p590vva") not in got.stdout, got.stdout
 
     got = _run(
         [str(emerge_binary)],
@@ -40031,7 +40011,7 @@ def test_606_q19_installed_virtual_selecting_the_merge_is_its_parent(
             block[ver].add((m.group(2), m.group(1)))
     assert block == {
         "5.44": {("dev-libs/p590vpull-2", "5.44"), ("virtual/p590vva-1", "5.44")},
-        "5.42": {("virtual/p590vva-1", "5.42"), ("virtual/p590vvb-1", "5.42")},
+        "5.42": {("virtual/p590vvb-1", "5.42")},
     }, got.stdout
 
 
@@ -40056,12 +40036,9 @@ def test_676_installed_consumer_reached_only_through_a_merge_bound_package(
     assert _b1_merges(got.stdout) == [
         f"[ebuild  N     ] dev-libs/p590vpull-1 to {root}"
     ], got.stdout
-    for vv in ("p590vva", "p590vvb"):
-        line = (
-            "    needs: =dev-libs/p590vprov-5.42*\n"
-            f"    by:    virtual/{vv}-1 (installed)\n"
-        )
-        assert line in got.stdout, (line, got.stdout)
+    needs = "    needs: =dev-libs/p590vprov-5.42*\n    by:    virtual/{}-1 (installed)\n"
+    assert needs.format("p590vvb") in got.stdout, got.stdout
+    assert needs.format("p590vva") not in got.stdout, got.stdout
 
 
 @pytest.mark.parametrize("solver", ["portage", "pubgrub"])

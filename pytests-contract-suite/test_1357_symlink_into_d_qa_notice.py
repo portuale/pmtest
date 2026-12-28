@@ -134,3 +134,15 @@ def test_an_ordinary_absolute_symlink_is_left_alone(emerge_binary, tmp_path):
         root / "var/db/pkg" / CATEGORY / "p1357ok-1/CONTENTS"
     ).read_text()
     assert "sym /usr/share/l -> /usr/share/t" in contents, contents
+
+
+def test_the_notice_is_kept_for_the_elog_modules(emerge_binary, tmp_path):
+    """`PORTAGE_ELOG_SYSTEM=save` keeps it; the terminal shows it as an ebuild's own."""
+    _, env = _scenario(tmp_path, "p1357c", INTO_D_BODY)
+    env["PORTAGE_ELOG_SYSTEM"] = "save:qa"
+    env["PORTAGE_LOGDIR"] = str(tmp_path / "log")
+    rc, out = _emerge(emerge_binary, env, f"={CATEGORY}/p1357c-1")
+    assert rc == 0, out
+    assert " * QA Notice: Absolute symlink" in out, out
+    kept = "".join(p.read_text() for p in (tmp_path / "log/elog").rglob("*") if p.is_file())
+    assert "QA: install" in kept and "QA Notice: Absolute symlink" in kept, kept

@@ -33,6 +33,7 @@ from test_1073_uninstall_rows_are_executed import (
     _installed,
     _scenario,
 )
+from test_1167_remote_unmerge import _mrg
 
 PKG = f"{CATEGORY}/p1324"
 LINK = "keep-hardlink"
@@ -146,4 +147,33 @@ def test_ordinary_hardlink_keeps_its_mode(emerge_binary, tmp_path, action):
     else:
         assert live.read_text() == "new\n", out
         assert _mode(live) == 0o755, out
+    assert _mode(outside) == 0o755, out
+
+
+def test_a_remote_merge_drops_setid_from_hardlink_outside(
+    emerge_binary, mrg_binary, tmp_path
+):
+    client, env = _make_env(
+        tmp_path,
+        [("1", _body("old", "4755")), ("2", _body("new", "4755"))],
+    )
+    rc, out = _emerge(emerge_binary, env, "--oneshot", f"={PKG}-1")
+    assert rc == 0, out
+    rc, out = _emerge(emerge_binary, env, "--buildpkgonly", f"={PKG}-2")
+    assert rc == 0, out
+    (binpkg,) = [p for p in (tmp_path / "pkgdir").rglob("p1324-2*") if p.is_file()]
+    live = client / "usr/bin/s"
+    outside = client / LINK
+    os.link(live, outside)
+    server = tmp_path / "server"
+    (server / "var/db/pkg").mkdir(parents=True)
+
+    rc, _, out = _mrg(
+        mrg_binary, dict(env, ROOT=str(server)), tmp_path, client,
+        "--remote-binpkg", str(binpkg),
+    )
+    assert rc == 0, out
+    assert live.read_text() == "new\n", out
+    assert _mode(live) == 0o4755, out
+    assert outside.read_text() == "old\n", out
     assert _mode(outside) == 0o755, out
