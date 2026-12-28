@@ -40784,7 +40784,7 @@ _STALE_NOTE_765 = [
     "",
     "  dev-libs/p698reinst-1: its dependency =dev-libs/p569prov-5.42* is not satisfied by dev-libs/p569prov-5.44",
     "",
-    "  Rebuild them once a visible version accepts the new provider, or unmerge them if they are unused.",
+    "  Rebuild them once a visible version accepts the new provider; `emerge --depclean` removes those that nothing needs.",
 ]
 
 
