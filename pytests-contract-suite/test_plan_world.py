@@ -349,7 +349,7 @@ _VIRT_766 = "dev-libs/p569virt"
     pytest.param("outr", set(), {"dev-libs/p698rebuild"}, True, id="outr-rebuilt-outside-the-walk"),
     # Outside the walk, binding only in DEPEND: silent on both sides (Q-A (i)).
     pytest.param("bdout", set(), set(), True, id="bdout-depend-only-outside"),
-    # Outside the walk with a recorded pin the tree ebuild lets go: the default solver reinstalls it.
+    # Outside the walk with a recorded pin the tree ebuild lets go: both resolvers reinstall it.
     pytest.param("outpin", {_REINST_PIN_766}, set(), True, id="outpin-pin-outside"),
     pytest.param("pull", {_PULL_766}, {_VIRT_766}, False, id="pull-walked-consumer"),
     # A consumer with no ebuild left: both name it (owner Q2(b)); the rows differ by contract.
@@ -382,9 +382,9 @@ def test_766_the_two_plans_agree_on_the_stale_consumers(
         assert res == (set(), set()), res
         assert not any(e["package"] == "p569prov" and e.get("outcome") == "upgrade" for e in res_doc["entries"])
         return
-    if name == "outpin" and not solver:
-        # #1457: leaving the consumer without its provider is no end state. The fast plan and
-        # pubgrub only name it so far (#1458, #1460).
+    if name == "outpin":
+        # Leaving the consumer without its provider is no end state: both resolvers rebuild it
+        # instead of naming a stale binding; the fast plan still only names it.
         assert res == (set(), {"dev-libs/p698reinst", _VIRT_766}), res
         assert fast == (rows, {_VIRT_766}), fast
         return

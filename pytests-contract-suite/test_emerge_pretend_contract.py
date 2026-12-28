@@ -40828,36 +40828,30 @@ def test_761_a_consumer_outside_the_world_is_rebuilt_against_the_new_provider(
 
 
 @pytest.mark.parametrize("solver", ["--solver=pubgrub"])
-def test_765_pubgrub_names_a_stale_binding_the_plan_does_not_repair(
+def test_765_pubgrub_rebuilds_the_consumer_a_stale_binding_needs(
     emerge_binary, fixture_env, tmp_path, solver
 ):
-    """Backlog #765, charter property 5 ("every error names the cause and says at least one
-    thing the user can do"). The #761 shape (`dev-libs/p569prov` moves to 5.44 while the installed
-    `dev-libs/p698reinst-1` recorded the plain pin `=dev-libs/p569prov-5.42*`) printed the NOTE
-    only with the default solver: the `--solver=pubgrub` bridge ran the same scan and dropped
-    its refusals. Expected text: the #761 pin (`test_761_*`, same scratch ROOT), identical for
-    both solvers. rc stays 0, `--quiet` hides it, `--json` carries `stale-bindings` only when
-    there is one. The default solver rebuilds the consumer instead (#1457); pubgrub has to
-    learn that (#1458). The pubgrub parameter proves it reached the bridge (`PORTUALE_PG_TRACE=1`
-    writes `pg-*` trace lines there and none with the default solver)."""
+    """Charter property 1 (a kept package keeps its dependencies): `dev-libs/p569prov` moves
+    to 5.44 while the installed `dev-libs/p698reinst-1` recorded the plain pin
+    `=dev-libs/p569prov-5.42*`. The pubgrub plan rebuilds the consumer instead of printing a
+    stale-binding NOTE, matching the default solver. rc stays 0, `--quiet` stays quiet,
+    `--json` carries no stale binding, and the pubgrub parameter proves the bridge was reached
+    (`PORTUALE_PG_TRACE=1` writes `pg-*` trace lines)."""
     env = _pinned_consumer_root_761(fixture_env, tmp_path)
     args = [a for a in (solver, "--pretend") if a]
     got = _run([str(emerge_binary)], [*args, "--update", "dev-libs/p569prov"], dict(env, PORTUALE_PG_TRACE="1"))
     assert got.returncode == 0, (got.stdout, got.stderr)
     assert bool(got.stderr.count("pg-")) == bool(solver), got.stderr[:300]
-    assert _note_lines_761(got.stdout) == _STALE_NOTE_765, got.stdout
+    root = env["ROOT"]
+    assert f"[ebuild     U  ] dev-libs/p569prov-5.44 [5.42] to {root}" in got.stdout
+    assert f"[ebuild   R    ] dev-libs/p698reinst-1 to {root}" in got.stdout
+    assert _note_lines_761(got.stdout) == [], got.stdout
     quiet = _run([str(emerge_binary)], [*args, "--quiet", "--update", "dev-libs/p569prov"], env)
     assert "are left with a dependency" not in quiet.stdout, quiet.stdout
     doc = json.loads(
         _run([str(emerge_binary)], [*args, "--json", "--update", "dev-libs/p569prov"], env).stdout
     )
-    assert doc["stale-bindings"] == [
-        {
-            "consumer": "dev-libs/p698reinst-1",
-            "atom": "=dev-libs/p569prov-5.42*",
-            "provider": "dev-libs/p569prov-5.44",
-        }
-    ], doc
+    assert doc.get("stale-bindings", []) == [], doc
     plain = json.loads(_run([str(emerge_binary)], [*args, "--json", "dev-libs/newpkg"], env).stdout)
     assert "stale-bindings" not in plain, plain
     shared = _run([str(emerge_binary)], [*args, "--update", "dev-libs/p569prov"], fixture_env)
