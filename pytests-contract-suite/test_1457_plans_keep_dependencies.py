@@ -88,3 +88,10 @@ def test_random_trees_get_sound_plans(emerge_binary, tmp_path, first):
     for seed in range(first, first + 30):
         wrong = random_trees.check(seed, emerge_binary, tmp_path / str(seed))
         assert wrong is None, f"case {seed}: {wrong}"
+
+
+@pytest.mark.parametrize("first", range(0, 240, 30))
+def test_random_trees_with_use_dependencies_get_sound_plans(emerge_binary, tmp_path, first):
+    for seed in range(first, first + 30):
+        wrong = random_trees.check(seed, emerge_binary, tmp_path / str(seed), use=True)
+        assert wrong is None, f"case {seed}: {wrong}"

@@ -22313,12 +22313,16 @@ def test_an_evaluated_conditional_use_dep_reaches_candidate_selection(
     failure display -- Portage rebuilds dev-libs/deepusedepbchild with flip
     off rather than aborting. A fix that only hardened the unsatisfied
     path would pass arm A and fail here.
+
+    The installed `deepusedepokparent` (built with flip) needs the child with
+    flip, so it is rebuilt too (charter property 1, #1459).
     """
     base = ["--pretend", "-D", "dev-libs/deepusedepbconsumer"]
     rust = _run([str(emerge_binary)], base, fixture_env)
     assert rust.returncode == 0
     assert rust.stdout.splitlines() == [
         f'[ebuild   R    ] dev-libs/deepusedepbchild-1.0 to {fixture_env["ROOT"]} USE="-flip*" ',
+        f'[ebuild   R    ] dev-libs/deepusedepokparent-1.0 to {fixture_env["ROOT"]} USE="-flip*" ',
         f'[ebuild  N     ] dev-libs/deepusedepbconsumer-1.0 to {fixture_env["ROOT"]}',
     ]
 
