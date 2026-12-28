@@ -2964,7 +2964,7 @@ CASES = [
         1,
     ),
     (
-        "-pC @system: selects the installed @system member, with the profile warning",
+        "-pC @system: refuses to unmerge the system set",
         ["--pretend", "-C", "@system"],
         1,
     ),
@@ -8812,11 +8812,9 @@ def test_s1_no_make_profile_ignores_the_user_profile(
     assert result.returncode == 1
     assert result.stdout == _TOP_LEVEL_ABORT_STDOUT
     profile_warning = (
-        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
-        "probably prevent most merges.\n"
-        f"!!! It should point into a profile within "
-        f"{fixtures_root / 'repo/profiles'}/\n"
-        "!!! (You can safely ignore this message when syncing. It's harmless.)"
+        f"!!! No profile is selected: {cfg / 'etc/portage/make.profile'} does not exist.\n"
+        "!!! Most merges will fail. Make it a symlink to a profile in\n"
+        f"!!! {fixtures_root / 'repo/profiles'}/ (\"eselect profile list\" shows them)."
     )
     assert result.stderr.strip() == profile_warning + "\n\n" + _all_masked(
         "dev-libs/t341-dep", "dev-libs/t341-dep-1::t341", "missing keyword"
@@ -36991,10 +36989,8 @@ _VIRT_WARN = (
     "use packages of the virtual category instead\n"
 )
 _VIRT_USER = (
-    "\n!!! /etc/portage/virtuals is deprecated and ignored.\n"
-    "!!! Support for PROVIDE virtuals was removed in\n"
-    "!!! portage-2.3.25; use GLEP 37 virtual packages\n"
-    "!!! instead. Please remove this file.\n\n"
+    "\n!!! /etc/portage/virtuals is ignored: a virtual is an ordinary package of the\n"
+    "!!! category \"virtual\" now. Please remove this file.\n\n"
 )
 
 

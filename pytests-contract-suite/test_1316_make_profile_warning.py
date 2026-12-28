@@ -9,6 +9,8 @@ profile directory has none of `make.defaults`, `parent`, `packages`,
     !!! It should point into a profile within <PORTDIR>/profiles/
     !!! (You can safely ignore this message when syncing. It's harmless.)
 
+Portuale says what is wrong in its own words: a missing link is not "not a symlink".
+
 Pinned Portage `327efffc9` on the atlas `g16_validate` shape (`no profile
 link`, 2026-12-24) prints this block through `emerge --pretend`.
 
@@ -93,10 +95,9 @@ def test_missing_make_profile_warns_once(emerge_binary, tree):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "app-misc/a-1" in result.stdout, result.stdout
     profile = cfg / "etc/portage/make.profile"
-    assert f"!!! {profile} is not a symlink and will probably prevent most merges." in result.stderr, result.stderr
-    assert f"!!! It should point into a profile within {repo}/profiles/" in result.stderr, result.stderr
-    assert "!!! (You can safely ignore this message when syncing. It's harmless.)" in result.stderr, result.stderr
-    assert result.stderr.count("is not a symlink") == 1, result.stderr
+    assert f"!!! No profile is selected: {profile} does not exist." in result.stderr, result.stderr
+    assert f"!!! {repo}/profiles/ (" in result.stderr, result.stderr
+    assert result.stderr.count("No profile is selected") == 1, result.stderr
 
 
 def test_plain_make_profile_directory_without_profile_files_warns_once(emerge_binary, tree):
@@ -106,8 +107,8 @@ def test_plain_make_profile_directory_without_profile_files_warns_once(emerge_bi
     result = _emerge(emerge_binary, env)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "app-misc/a-1" in result.stdout, result.stdout
-    assert f"!!! {profile} is not a symlink" in result.stderr, result.stderr
-    assert result.stderr.count("is not a symlink") == 1, result.stderr
+    assert f"!!! No profile is selected: {profile} holds no profile." in result.stderr, result.stderr
+    assert result.stderr.count("No profile is selected") == 1, result.stderr
 
 
 def test_valid_make_profile_symlink_stays_silent(emerge_binary, tree):
