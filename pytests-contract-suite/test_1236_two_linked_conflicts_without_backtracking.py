@@ -12,6 +12,7 @@ import subprocess
 import pytest
 
 from conftest import write_repo_categories
+from playground_support import Playground
 from test_1077_binary_only_provider_build import CATEGORY, _ebuild, _scenario
 
 
@@ -46,3 +47,25 @@ def test_both_conflicts_are_settled(emerge_binary, tmp_path, extra):
     for name in ("p1236x-1", "p1236z-1", "p1236b-1", "p1236a-1"):
         assert name in merged, out
     assert "p1236z-2" not in merged, out
+
+
+def test_the_kept_version_gets_its_use_dependency(emerge_binary, tmp_path):
+    """The version that wins needs `l[foo]`; the installed `l` has it off.
+
+    PMS 8.3.4: a USE dependency holds only when the flag is on.
+    """
+    world = Playground(
+        tmp_path,
+        emerge_binary,
+        ebuilds={
+            "dev-libs/a-1": {"RDEPEND": "dev-libs/x dev-libs/b"},
+            "dev-libs/b-1": {"RDEPEND": "<dev-libs/x-2"},
+            "dev-libs/x-1": {"RDEPEND": "dev-libs/l[foo]"},
+            "dev-libs/x-2": {},
+            "dev-libs/l-1": {"IUSE": "+foo"},
+        },
+        installed={"dev-libs/l-1": {"IUSE": "foo", "USE": ""}},
+    )
+    run = world.run("--backtrack=0", "dev-libs/a")
+    assert run.returncode == 0, run.stderr
+    assert "dev-libs/x-1" in run.stdout and "dev-libs/l-1" in run.stdout, run.stdout

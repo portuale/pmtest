@@ -124,7 +124,8 @@ def test_prerm_elog_is_shown_after_remote_unmerge(
     text = (
         'EAPI=8\nDESCRIPTION="elog"\nSLOT="0"\nKEYWORDS="amd64"\n'
         "S=${WORKDIR}\n"
-        "src_install() { dodir /usr/share/p1171elog; }\n"
+        "src_install() { dodir /usr/share/p1171elog; insinto /lib/modules; "
+        "echo x > p1171; doins p1171; }\n"
         'pkg_prerm() { ewarn "prerm elog line"; }\n'
     )
     pkg = repo / CATEGORY / "p1171elog"
@@ -140,11 +141,21 @@ def test_prerm_elog_is_shown_after_remote_unmerge(
     assert rc == 0, out
     server = tmp_path / "server"
     (server / "var/db/pkg").mkdir(parents=True)
+    marker = tmp_path / "marker"
+    with (tmp_path / "cfg/etc/portage/make.conf").open("a") as conf:
+        conf.write(
+            'PORTAGE_ELOG_SYSTEM="echo custom"\n'
+            f'PORTAGE_ELOG_COMMAND="echo \\${{PACKAGE}} > {marker}"\n'
+            'UNINSTALL_IGNORE=""\n'
+        )
     rc, _, out = _mrg(
         mrg_binary, dict(env, ROOT=str(server)), tmp_path, client,
         "--unmerge", f"{CATEGORY}/p1171elog",
     )
     assert rc == 0, out
+    assert marker.read_text() == f"{CATEGORY}/p1171elog-1\n", out
+    # An empty UNINSTALL_IGNORE ignores nothing.
+    assert not (client / "lib/modules/p1171").exists(), out
     assert f"Messages for package {CATEGORY}/p1171elog-1" in out, out
     assert "prerm elog line" in out, out
 
