@@ -128,6 +128,28 @@ def _tree(repo, shape):
         _package(repo, f"{PREFIX}app", APP_LIB[2])
 
 
+def _populate(base, installed, world):
+    for directory in ("var/db/pkg", "var/lib/portage"):
+        (base / directory).mkdir(parents=True, exist_ok=True)
+    (base / "var/lib/portage/world").write_text(
+        "".join(f"{CATEGORY}/{PREFIX}{name}\n" for name in world)
+    )
+    for name, version, deps, slot in installed:
+        _install(base, name, version, deps, slot)
+
+
+def _rows(out, running):
+    """The `(package, root)` pairs of the merge list."""
+    return sorted(
+        (
+            line.split("] ")[1].split()[0].split("/")[1].removeprefix(PREFIX)[:3],
+            "running" if f"to {running}" in line else "target",
+        )
+        for line in out.splitlines()
+        if line.startswith("[ebuild")
+    )
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_installed_state_stays_in_its_root(emerge_binary, tmp_path, case):
     shape, target, running_vdb, world, running_world, expected = CASES[case]
@@ -136,17 +158,8 @@ def test_installed_state_stays_in_its_root(emerge_binary, tmp_path, case):
     _tree(repo, shape)
     write_repo_categories(repo)
     running = tmp_path / "running"
-    for base, installed, members in (
-        (root, target, world),
-        (running, running_vdb, running_world),
-    ):
-        (base / "var/db/pkg").mkdir(parents=True, exist_ok=True)
-        (base / "var/lib/portage").mkdir(parents=True, exist_ok=True)
-        (base / "var/lib/portage/world").write_text(
-            "".join(f"{CATEGORY}/{PREFIX}{name}\n" for name in members)
-        )
-        for name, version, deps, slot in installed:
-            _install(base, name, version, deps, slot)
+    _populate(root, target, world)
+    _populate(running, running_vdb, running_world)
     env["PORTAGE_RUNNING_ROOT"] = str(running)
 
     rc, out = _emerge(
@@ -154,12 +167,35 @@ def test_installed_state_stays_in_its_root(emerge_binary, tmp_path, case):
     )
 
     assert rc == 0, out
-    rows = [
-        (
-            line.split("] ")[1].split()[0].split("/")[1].removeprefix(PREFIX)[:3],
-            "running" if f"to {running}" in line else "target",
-        )
-        for line in out.splitlines()
-        if line.startswith("[ebuild")
-    ]
-    assert sorted(rows) == sorted(expected), out
+    assert _rows(out, running) == sorted(expected), out
+
+
+@pytest.mark.parametrize("line", ["*{}", "{}"], ids=["system", "profile"])
+def test_the_running_root_has_its_own_base_set(emerge_binary, tmp_path, line):
+    """#1452: the pinning package is in the base set of the running root's
+    profile only. The update of `lib` there would break it, so it is held."""
+    root, env = _scenario(tmp_path)
+    repo = tmp_path / "repo"
+    _tree(repo, PINS)
+    write_repo_categories(repo)
+    running = tmp_path / "running"
+    _populate(root, [LIB_1], ["app"])
+    _populate(running, [LIB_1, PINNED], [])
+    with (repo / "metadata/layout.conf").open("a") as layout:
+        layout.write("profile-formats = profile-set\n")
+    host_profile = repo / "profiles/host"
+    host_profile.mkdir()
+    for name in ("make.defaults", "eapi"):
+        (host_profile / name).write_text((repo / "profiles/default" / name).read_text())
+    (host_profile / "parent").write_text("../default\n")
+    (host_profile / "packages").write_text(line.format(CON) + "\n")
+    (running / "etc/portage").mkdir(parents=True)
+    (running / "etc/portage/make.profile").symlink_to(host_profile)
+    env["PORTAGE_RUNNING_ROOT"] = str(running)
+
+    rc, out = _emerge(
+        emerge_binary, env, "-p", "-uD", "--with-bdeps=y", "@world"
+    )
+
+    assert rc == 0, out
+    assert _rows(out, running) == [("app", "target")], out
