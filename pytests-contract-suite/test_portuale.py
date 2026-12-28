@@ -3022,10 +3022,9 @@ def test_emerge_regen_regenerates_md5_cache_from_the_depend_phase(
     )
     assert rej.returncode == 1
     profile_warning = (
-        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
-        "probably prevent most merges.\n"
-        f"!!! It should point into a profile within {repo / 'profiles'}/\n"
-        "!!! (You can safely ignore this message when syncing. It's harmless.)"
+        f"!!! No profile is selected: {cfg / 'etc/portage/make.profile'} does not exist.\n"
+        "!!! Most merges will fail. Make it a symlink to a profile in\n"
+        f"!!! {repo / 'profiles'}/ (\"eselect profile list\" shows them)."
     )
     assert rej.stderr.strip() == (
         profile_warning
@@ -4090,10 +4089,9 @@ def test_emerge_failed_build_prints_emerging_but_no_installing_line(
     )
     assert "temp/build.log'" in result.stdout
     assert result.stderr == (
-        f"!!! {cfg / 'etc/portage/make.profile'} is not a symlink and will "
-        "probably prevent most merges.\n"
-        f"!!! It should point into a profile within {repo / 'profiles'}/\n"
-        "!!! (You can safely ignore this message when syncing. It's harmless.)\n"
+        f"!!! No profile is selected: {cfg / 'etc/portage/make.profile'} does not lead to a profile.\n"
+        "!!! Most merges will fail. Make it a symlink to a profile in\n"
+        f"!!! {repo / 'profiles'}/ (\"eselect profile list\" shows them).\n"
     )
 
 
