@@ -701,17 +701,52 @@ def _assert_left_behind(out, consumer="p573virt-1"):
     assert f"\n  dev-libs/{consumer}: its dependency " in out, out
 
 
+# Each root's consumer that cannot follow, and the providers it holds: name -> (installed, newest).
+_HELD_1474 = {
+    "a10": ("p573virt", ["p569prov"]),
+    "a10pin": ("p573virt", ["p569prov"]),
+    "a826mix": ("p573virt", ["p569prov"]),
+    "a809": ("p809virt", ["p569prov"]),
+    "pull": ("p573virt", ["p569prov"]),
+    "dual": ("p838dual", ["p569prov", "p838b"]),
+    "use": ("p573virt", ["p569prov"]),
+}
+_MOVES_1474 = {"p569prov": ("5.42", "5.44"), "p838b": ("1", "2")}
+
+
 @pytest.mark.parametrize("args", [("--update",), ("--update", "--deep")], ids=["u", "uD"])
-@pytest.mark.parametrize("root", ["a10", "a10pin", "a826mix", "a809", "pull", "dual", "use"])
+@pytest.mark.parametrize("root", list(_HELD_1474))
 def test_pubgrub_holds_the_provider_for_a_consumer_in_the_world(emerge_binary, fixture_env, tmp_path, root, args):
     """Charter property 1: the roots on which the tests above show pubgrub leaving an abandoned
-    consumer behind, with the consumer in @world. The provider stays at 5.42."""
+    consumer behind, with the consumer in @world. The provider stays at 5.42 and the plan names the
+    consumer, once, as the default solver does."""
     env = _root_766(fixture_env, tmp_path, root, kept=True)
     run = subprocess.run([str(emerge_binary), "--solver=pubgrub", "--pretend", "--getbinpkg=n", *args, "@world"],
                          capture_output=True, text=True, check=False, env=env)
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "[ebuild" in run.stdout, run.stdout
     assert "p569prov-5.44" not in _rows_826(run.stdout), run.stdout
+    if root == "pull" and args == ("--update",):
+        # The default walk's own plan is used here; it names the other consumer of the old sub-slot.
+        assert "by:    dev-libs/p569virt-1 (installed)\n" in run.stdout, run.stdout
+        return
+    consumer, providers = _HELD_1474[root]
+    for provider in providers:
+        old, new = _MOVES_1474[provider]
+        line = f"\n  not merged: {new} (dev-libs/{consumer}-1 needs =dev-libs/{provider}-{old}*)\n"
+        assert run.stdout.count(line) == 1, run.stdout
+    assert f"To let it move: emerge --unmerge dev-libs/{consumer}\n" in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize("args", [("--update",), ("--update", "--deep")], ids=["u", "uD"])
+@pytest.mark.parametrize("root", ["prov", "r698", "outr"])
+def test_pubgrub_names_no_consumer_for_a_provider_nothing_holds(emerge_binary, fixture_env, tmp_path, root, args):
+    """Every consumer on these roots can follow the provider (or there is none): no hold note."""
+    env = _root_766(fixture_env, tmp_path, root, kept=True)
+    run = subprocess.run([str(emerge_binary), "--solver=pubgrub", "--pretend", "--getbinpkg=n", *args, "@world"],
+                         capture_output=True, text=True, check=False, env=env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "cannot follow" not in run.stdout, run.stdout
 
 
 def _run_826(emerge_binary, fixture_env, tmp_path, solver, root, *args, kept=False):
