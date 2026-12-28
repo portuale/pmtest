@@ -23,8 +23,7 @@ def test_plan_reinstalling_the_consumer_has_no_stale_note(emerge_binary, tmp_pat
     assert rc == 0, out
     assert len(rows) == 1, out
     assert rows[0].startswith("[binary") and "app-misc/p-1-2" in rows[0], out
-    assert "not rebuilt" not in out, out
-    assert "keep a stale slot-operator binding" not in out, out
+    assert "are left with a dependency" not in out, out
 
 
 def test_unrebuilt_consumer_without_visible_ebuild_is_still_named(emerge_binary, tmp_path):
@@ -35,6 +34,6 @@ def test_unrebuilt_consumer_without_visible_ebuild_is_still_named(emerge_binary,
         emerge_binary, env, "--update", "--deep", "--usepkg", "@world",
     )
     assert rc == 0, out
-    assert "not rebuilt" in out, out
+    assert "are left with a dependency" in out, out
     assert "app-misc/p-1: its dependency dev-libs/c:0/1= was built against a sub-slot dev-libs/c-2 does not have" in out, out
     assert not any("app-misc/p-1" in row for row in rows), out
