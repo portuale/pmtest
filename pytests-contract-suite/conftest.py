@@ -282,7 +282,7 @@ def seed_updates_record(root, updates_dirs=None) -> dict:
 
 def _reclaim_portuale_bin_overlays(base: Path) -> None:
     """Every `emerge`/`ebuild` invocation makes its own PATH overlay at
-    `$TMPDIR/portuale-bin.<pid>` (`ebuild_phases.rs::bin_dir()`) and never
+    `$TMPDIR/portuale-bin.<random>` (`ebuild_phases.rs::bin_dir()`) and never
     removes it -- a real, per-process leak in the PM under test, not an
     artifact of this harness. It hid inside the general churn of the
     default `/tmp`; relocating TMPDIR made it the majority of what a full
