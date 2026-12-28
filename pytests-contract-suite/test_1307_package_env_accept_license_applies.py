@@ -118,3 +118,16 @@ def test_package_env_for_another_atom_and_control_leave_the_license_masked(
     combined = result.stdout + result.stderr
     assert result.returncode != 0, combined
     assert "MIT" in combined and "masked by:" in combined, combined
+
+
+@pytest.mark.parametrize("solver", [[], ["--solver=pubgrub"]], ids=["default", "pubgrub"])
+def test_the_calling_environment_wins_over_package_env(emerge_binary, tree, solver):
+    """make.conf(5): the environment is stronger than every file."""
+    _, cfg, _, env = tree
+    (cfg / "etc/portage/env").mkdir()
+    (cfg / "etc/portage/env/e").write_text('ACCEPT_LICENSE="MIT"\n')
+    (cfg / "etc/portage/package.env").write_text("dev-libs/a e\n")
+    assert _emerge(emerge_binary, env, solver).returncode == 0
+    refused = _emerge(emerge_binary, dict(env, ACCEPT_LICENSE="-MIT"), solver)
+    out = refused.stdout + refused.stderr
+    assert refused.returncode != 0 and "MIT" in out, out

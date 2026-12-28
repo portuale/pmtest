@@ -139,6 +139,9 @@ def test_exit0_in_src_install_fails_and_keeps_the_old_install(
     assert "has exited unexpectedly" in out, out
     assert "`exit`" in out, out
     assert "`die`" in out, out
+    # The summary at the end of the run repeats it under the package's name.
+    summary = out[out.index(f"Messages for package {ATOM_V2.lstrip('=')}"):]
+    assert "has exited unexpectedly" in summary, out
     assert (root / "usr/s/x").read_text() == "install v1\n", out
     assert _installed_vdbs(root) == [f"{NAME}-1"], out
 
