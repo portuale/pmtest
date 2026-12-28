@@ -4307,24 +4307,16 @@ def test_root_deps_top_level_idepend_resolves_against_the_running_root(
 def test_root_deps_recursion_terminates_on_a_bdepend_cycle(
     emerge_binary, fixture_env
 ):
-    """rdrcyca BDEPENDs rdrcycb which BDEPENDs rdrcyca -- an unremarkable
-    bootstrap pattern. The shared root_deps_build_seen set is the cycle
-    guard (a (category, package) is inserted before its own deps are
-    walked), so the recursion terminates with each cycle node appearing
-    exactly once rather than overflowing the stack."""
+    """rdrcyca BDEPENDs rdrcycb which BDEPENDs rdrcyca, and neither is in the
+    running root: the walk ends (each is walked once), and the plan is refused,
+    because the first of the two could not be built (charter property 2)."""
     env = dict(fixture_env)
     env["PORTAGE_RUNNING_ROOT"] = "/"
-    base = ["--pretend", "--root-deps", "dev-libs/rdrcyc"]
 
-    rust = _run([str(emerge_binary)], base, env)
-    assert rust.returncode == 0
-    assert rust.stdout == (
-        (
-        '[ebuild  N     ] dev-libs/rdrcycb-1.0 \n'
-        '[ebuild  N     ] dev-libs/rdrcyca-1.0 \n'
-        f'[ebuild  N     ] dev-libs/rdrcyc-1.0 to {fixture_env["ROOT"]}\n'
-        )
-    )
+    rust = _run([str(emerge_binary)], ["--pretend", "--root-deps", "dev-libs/rdrcyc"], env)
+    assert (rust.returncode, rust.stdout) == (1, "")
+    assert "No plan found that gives dev-libs/rdrcycb-1.0 all it needs to be built" in rust.stderr
+    assert "!!! dev-libs/rdrcyca, and the best plan has nothing" in rust.stderr
 
 
 def test_build_time_cycle_between_two_installed_packages_is_not_circular(

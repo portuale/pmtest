@@ -5,9 +5,11 @@ the installed packages. It returns `None` when the plan is sound or refused, and
 a text that says what the plan leaves unmet otherwise. To try more cases than
 the suite does:
 
-    python random_trees.py [--use] /path/to/emerge FIRST LAST [emerge options]
+    python random_trees.py [--use] [--host] /path/to/emerge FIRST LAST [emerge options]
 
-With `--use` the packages have a flag, and some dependencies ask for it.
+With `--use` the packages have a flag, and some dependencies ask for it. With
+`--host` the plan is for a root that is not the running one: build dependencies
+must be met in the running root, which has packages of its own.
 """
 
 import random
@@ -119,19 +121,22 @@ def _needed(roots, after, tree):
     return seen
 
 
-def _unmet(plan, tree, installed, roots):
-    """The first dependency the plan's rows leave unmet, build order included."""
+def _unmet(plan, tree, installed, roots, host=None):
+    """The first dependency the plan's rows leave unmet, build order included.
+    `host`: what the running root has, when it is another one."""
     after = dict(installed)
+    builders = after if host is None else dict(host)
     for line in plan.splitlines():
         if not (row := ROW.match(line)):
             continue
         name, version = row[2], int(row[3])
         for key in ("BDEPEND", "DEPEND"):
             for atom in tree[name, version].get(key, "").split():
-                if not met(atom, after):
+                if not met(atom, builders):
                     return f"{name}-{version} is built without its {key} {atom}"
         flag = re.search(r'USE="[^"]*(?<!-)foo', row[4]) is not None
-        after[name] = (version, tree[name, version].get("RDEPEND", "").split(), flag)
+        place = builders if re.search(r" to \S+/host( |$)", row[4]) else after
+        place[name] = (version, tree[name, version].get("RDEPEND", "").split(), flag)
     orphaned = _needed(roots, installed, tree) - _needed(roots, after, tree)
     for name, (version, atoms, _) in after.items():
         # A package that only replaced packages needed may break, if the plan says so.
@@ -140,10 +145,14 @@ def _unmet(plan, tree, installed, roots):
         for atom in atoms:
             if not met(atom, after):
                 return f"{name}-{version} ends without its RDEPEND {atom}"
+    for name, (version, atoms, _) in ({} if host is None else builders).items():
+        for atom in atoms:
+            if not met(atom, builders):
+                return f"{name}-{version} of the running root ends without its RDEPEND {atom}"
     return None
 
 
-def check(seed, emerge, base, options=OPTIONS, use=False):
+def check(seed, emerge, base, options=OPTIONS, use=False, two_roots=False):
     """What is wrong with the plan of case `seed`, or None."""
     rng = random.Random(seed)
     tree = random_tree(rng, use)
@@ -153,25 +162,32 @@ def check(seed, emerge, base, options=OPTIONS, use=False):
     if not world:
         return None
     asked = [f"dev-libs/{n}" for n in NAMES if rng.random() < 0.15 and (n, 1) in tree]
+    host = random_root(rng, tree, use) if two_roots else None
     playground = Playground(
         base,
         emerge,
         ebuilds={f"dev-libs/{n}-{v}": metadata for (n, v), metadata in tree.items()},
         installed=_records(installed, tree),
         world=world,
+        host=_records(host, tree) if two_roots else None,
     )
+    if two_roots:
+        host_world = playground.host / "var/lib/portage/world"
+        host_world.parent.mkdir(parents=True)
+        # Never empty: without a world nobody is protected.
+        host_world.write_text("".join(f"dev-libs/{n}\n" for n in host) or "dev-libs/a\n")
     run = playground.run("--pretend", *(["--verbose"] if use else []), *options, "@world", *asked)
     if run.returncode not in (0, 1) or "panicked" in run.out:
         return f"exit status {run.returncode}: {run.out}"
-    wrong = None if run.returncode else _unmet(run.out, tree, installed, [a.split("/")[1] for a in world + asked])
-    return wrong and f"{wrong}\nrequest: @world {asked}, world: {world}\ninstalled: {installed}\n{tree}\n{run.out}"
+    wrong = None if run.returncode else _unmet(run.out, tree, installed, [a.split("/")[1] for a in world + asked], host)
+    return wrong and f"{wrong}\nrequest: @world {asked}, world: {world}\ninstalled: {installed}, running root: {host}\n{tree}\n{run.out}"
 
 
-def main(emerge, first, last, *options, use=False):
+def main(emerge, first, last, *options, **kind):
     failed = 0
     for seed in range(int(first), int(last)):
         with tempfile.TemporaryDirectory() as base:
-            if wrong := check(seed, emerge, Path(base), options or OPTIONS, use):
+            if wrong := check(seed, emerge, Path(base), options or OPTIONS, **kind):
                 failed += 1
                 print(f"== {seed}: {wrong}\n")
     print(f"{failed} unsound plans")
@@ -180,5 +196,6 @@ def main(emerge, first, last, *options, use=False):
 
 if __name__ == "__main__":
     arguments = sys.argv[1:]
-    with_use = arguments[0] == "--use"
-    sys.exit(main(*arguments[with_use:], use=with_use))
+    kinds = {"--use": "use", "--host": "two_roots"}
+    chosen = {kinds[a]: True for a in arguments if a in kinds}
+    sys.exit(main(*(a for a in arguments if a not in kinds), **chosen))
