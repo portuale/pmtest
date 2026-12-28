@@ -95,3 +95,49 @@ def test_the_kept_version_brings_its_own_dependency(emerge_binary, tmp_path, sol
     world = SmallWorld(tmp_path, emerge_binary, ebuilds)
     plan = world.plan(*solver, "--update", "--deep", "dev-libs/a")
     assert sorted(plan) == ["dev-libs/a-1", "dev-libs/w-1", "dev-libs/x-1"]
+
+
+BUDGETS = pytest.mark.parametrize("budget", [[], ["--backtrack=0"]], ids=["search", "none"])
+
+
+@BUDGETS
+def test_the_kept_versions_own_dependencies_are_planned(emerge_binary, tmp_path, budget):
+    """`x-1` was only named, by `w`; keeping it brings `q` and leaves `w` out."""
+    ebuilds = [
+        {"cpv": "dev-libs/a-1", "rdepend": "dev-libs/x"},
+        {"cpv": "dev-libs/x-1", "rdepend": "dev-libs/q"},
+        {"cpv": "dev-libs/x-2", "rdepend": "dev-libs/w"},
+        {"cpv": "dev-libs/w-1", "rdepend": "=dev-libs/x-1"},
+        {"cpv": "dev-libs/q-1"},
+    ]
+    world = SmallWorld(tmp_path, emerge_binary, ebuilds)
+    plan = world.plan(*budget, "dev-libs/a")
+    assert sorted(plan) == ["dev-libs/a-1", "dev-libs/q-1", "dev-libs/x-1"]
+
+
+@BUDGETS
+def test_the_kept_version_gets_the_versions_it_accepts(emerge_binary, tmp_path, budget):
+    ebuilds = [
+        {"cpv": "dev-libs/a-1", "rdepend": "dev-libs/x"},
+        {"cpv": "dev-libs/x-1", "rdepend": "=dev-libs/w-1"},
+        {"cpv": "dev-libs/x-2", "rdepend": "dev-libs/w"},
+        {"cpv": "dev-libs/w-1"},
+        {"cpv": "dev-libs/w-2", "rdepend": "=dev-libs/x-1"},
+    ]
+    world = SmallWorld(tmp_path, emerge_binary, ebuilds)
+    plan = world.plan(*budget, "dev-libs/a")
+    assert sorted(plan) == ["dev-libs/a-1", "dev-libs/w-1", "dev-libs/x-1"]
+
+
+@BUDGETS
+def test_a_kept_version_that_cannot_be_built_is_no_solution(emerge_binary, tmp_path, budget):
+    ebuilds = [
+        {"cpv": "dev-libs/a-1", "rdepend": "dev-libs/x"},
+        {"cpv": "dev-libs/x-1", "rdepend": "dev-libs/gone"},
+        {"cpv": "dev-libs/x-2", "rdepend": "dev-libs/w"},
+        {"cpv": "dev-libs/w-1", "rdepend": "=dev-libs/x-1"},
+    ]
+    world = SmallWorld(tmp_path, emerge_binary, ebuilds)
+    run = world.run(*budget, "dev-libs/a")
+    assert run.returncode == 1
+    assert "dev-libs/gone" in run.stdout + run.stderr

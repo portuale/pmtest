@@ -3743,7 +3743,10 @@ def test_debug_oldslot_conflict_cons_chain_prints_provider_like_portage(
     PARKED #270's general bt0 solver, explicitly not this slice), but
     the trace must still narrate the provider node with its true
     `0/1::testrepo` identity instead of the `:0/0::__unknown__`
-    placeholder it prints today."""
+    placeholder it prints today.
+
+    Changed 2026-12-28: the trace is of the pass the plan comes from, which
+    walks the kept `oldslotprov-1.0`; it named the dropped 2.0."""
     installed = [
         (
             "dev-libs",
@@ -3766,7 +3769,7 @@ def test_debug_oldslot_conflict_cons_chain_prints_provider_like_portage(
     # Standing behavior (cf. PARKED #270): the withhold, not the abort.
     assert rust.returncode == 0
     assert (
-        "Child:         (dev-libs/oldslotprov-2.0:0/1::testrepo, ebuild scheduled for merge) USE=\"\"\n"
+        "Child:         (dev-libs/oldslotprov-1.0:0/0::testrepo, ebuild scheduled for merge) USE=\"\"\n"
         in rust.stdout
     )
     assert (
