@@ -109,7 +109,9 @@ def test_a_client_vdb_outside_the_root_is_refused_before_shipping(
     assert (_snapshot(client), _snapshot(elsewhere)) == before
 
 
-def test_a_server_side_vdb_is_read_as_it_is(mrg_binary, fixture_env, tmp_path):
+def test_a_server_side_vdb_previews_the_moved_state_and_changes_nothing(
+    mrg_binary, fixture_env, tmp_path
+):
     cfg, server, client = _moved_client(tmp_path)
     stored = tmp_path / "stored"
     (stored / "var/db").mkdir(parents=True)
@@ -118,7 +120,8 @@ def test_a_server_side_vdb_is_read_as_it_is(mrg_binary, fixture_env, tmp_path):
     out = _mrg(mrg_binary, fixture_env, tmp_path, cfg, server, client,
                "--remote-vdb", f"server:{stored / 'var/db/pkg'}",
                "--pretend", PKG)
-    assert "Performing Global Updates" not in out, out
+    assert _row(out) == "R", out
+    assert "Performing Global Updates" in out, out
     assert _snapshot(stored) == before
 
 
