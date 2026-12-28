@@ -17845,6 +17845,8 @@ def test_fetch_restrict_bracket_column(emerge_binary, fixture_env):
     assert missing.returncode == 0
     assert missing.stdout.splitlines() == [
         f'[ebuild  N F   ] dev-libs/fetchrestrictmissingpkg-1.0 to {fixture_env["ROOT"]}',
+        "",
+        "Fetch instructions for dev-libs/fetchrestrictmissingpkg-1.0:",
     ]
 
     # Point DISTDIR somewhere empty -> even the pre-seeded one is now F.
@@ -17854,6 +17856,8 @@ def test_fetch_restrict_bracket_column(emerge_binary, fixture_env):
     )
     assert both_missing.stdout.splitlines() == [
         f'[ebuild  N F   ] dev-libs/fetchrestrictsatisfiedpkg-1.0 to {fixture_env["ROOT"]}',
+        "",
+        "Fetch instructions for dev-libs/fetchrestrictsatisfiedpkg-1.0:",
     ]
 
     # A package with no RESTRICT=fetch has no f/F column at all.
@@ -17920,9 +17924,11 @@ def test_pv_totals_summary_line(emerge_binary, fixture_env):
     frm = _run(
         [str(emerge_binary)], ["--pretend", "-v", "dev-libs/fetchrestrictmissingpkg"], fixture_env
     )
-    assert frm.stdout.splitlines()[-2:] == [
+    assert frm.stdout.splitlines()[-4:] == [
         "Total: 1 package (1 new), Size of downloads: 13 KiB",
         "Fetch Restriction: 1 package (1 unsatisfied)",
+        "",
+        "Fetch instructions for dev-libs/fetchrestrictmissingpkg-1.0:",
     ]
     frs = _run(
         [str(emerge_binary)],
@@ -40775,9 +40781,11 @@ def test_735_fetch_restricted_row_shows_the_marker_and_the_summary_line(
     assert missing.stdout.splitlines()[0].startswith(
         "[ebuild  N F   ] dev-libs/fetchrestrictmissingpkg-1.0"
     ), missing.stdout
-    assert missing.stdout.splitlines()[-2:] == [
+    assert missing.stdout.splitlines()[-4:] == [
         "Total: 1 package (1 new), Size of downloads: 13 KiB",
         "Fetch Restriction: 1 package (1 unsatisfied)",
+        "",
+        "Fetch instructions for dev-libs/fetchrestrictmissingpkg-1.0:",
     ], missing.stdout
     present = _run(
         [str(emerge_binary)],
