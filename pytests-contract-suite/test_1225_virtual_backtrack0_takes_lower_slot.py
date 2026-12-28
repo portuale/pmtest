@@ -87,14 +87,7 @@ def _rows(stdout):
     "solver",
     [
         [],
-        pytest.param(
-            ["--solver=pubgrub"],
-            id="pubgrub",
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="pubgrub does not rank a plain virtual by its dependency in solver_bridge, outside the R1 lane",
-            ),
-        ),
+        ["--solver=pubgrub"],
     ],
     ids=["default", "pubgrub"],
 )

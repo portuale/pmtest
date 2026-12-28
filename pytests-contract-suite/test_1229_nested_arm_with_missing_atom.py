@@ -74,14 +74,7 @@ def _rows(run):
     "solver",
     [
         [],
-        pytest.param(
-            ["--solver=pubgrub"],
-            id="pubgrub",
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="pubgrub does not retry an older version over a missing dependency in solver_bridge, outside the R1 lane",
-            ),
-        ),
+        ["--solver=pubgrub"],
     ],
     ids=["default", "pubgrub"],
 )
