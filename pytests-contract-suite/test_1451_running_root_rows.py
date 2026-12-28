@@ -7,6 +7,10 @@ import pytest
 
 from playground_support import Playground
 
+SOLVERS = pytest.mark.parametrize(
+    "solver", [[], ["--solver=pubgrub"]], ids=["default", "pubgrub"]
+)
+
 EBUILDS = {
     "dev-libs/app-1": {"EAPI": "8", "BDEPEND": "dev-libs/lib >=dev-libs/old-2"},
     "dev-libs/lib-1": {"EAPI": "8"},
@@ -16,8 +20,9 @@ EBUILDS = {
 }
 
 
+@SOLVERS
 @pytest.mark.parametrize("options", [[], ["--root-deps"]], ids=["default", "root-deps"])
-def test_a_row_reads_its_own_root(emerge_binary, tmp_path, options):
+def test_a_row_reads_its_own_root(emerge_binary, tmp_path, options, solver):
     world = Playground(
         tmp_path,
         emerge_binary,
@@ -25,7 +30,7 @@ def test_a_row_reads_its_own_root(emerge_binary, tmp_path, options):
         installed={"dev-libs/lib-1": {"EAPI": "8"}},
         host={"dev-libs/old-1": {"EAPI": "8"}},
     )
-    got = world.run("--pretend", *options, "dev-libs/app")
+    got = world.run("--pretend", *options, *solver, "dev-libs/app")
     assert got.returncode == 0, got.out
     rows = [line.strip() for line in got.out.splitlines() if line.startswith("[ebuild")]
     assert rows == [
