@@ -32,6 +32,7 @@ runs expectation-free checks over the same cases.
 """
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -15267,6 +15268,23 @@ def test_upstream_backtracking_pg345_pins_mergelists(emerge_binary, fixture_env)
     playgrounds pg0/pg2 (they need shared world entries).
     """
     env = dict(fixture_env)
+    # Portage names neither A-2 nor B-2 in this order, both in the other one.
+    skipped = (
+        _SKIPPED_HEADER
+        + _skipped_block(
+            env["ROOT"], "bkt3a", "2", ("=dev-libs/bkt3a-1", "dev-libs/bkt3d-1")
+        )
+        + _skipped_block(
+            env["ROOT"], "bkt3b", "2", ("=dev-libs/bkt3b-1", "dev-libs/bkt3d-1")
+        )
+    )
+    skipped_5a = [
+        *_SKIPPED_HEADER,
+        *_skipped_block(env["ROOT"], "bkt5a", "2")[:-1],
+        "    needs: =dev-libs/bkt5a-1",
+        "    by:    (command line)",
+        "",
+    ]
     cases = [
         (
             ["--backtrack=1", "dev-libs/bkt3c", "dev-libs/bkt3d"],
@@ -15275,6 +15293,7 @@ def test_upstream_backtracking_pg345_pins_mergelists(emerge_binary, fixture_env)
                 f'[ebuild  N     ] dev-libs/bkt3b-1 to {fixture_env["ROOT"]}',
                 f'[ebuild  N     ] dev-libs/bkt3c-1 to {fixture_env["ROOT"]}',
                 f'[ebuild  N     ] dev-libs/bkt3d-1 to {fixture_env["ROOT"]}',
+                *skipped,
             ],
         ),
         (
@@ -15298,6 +15317,7 @@ def test_upstream_backtracking_pg345_pins_mergelists(emerge_binary, fixture_env)
             [
                 f'[ebuild  N     ] dev-libs/bkt5a-1 to {fixture_env["ROOT"]}',
                 f'[ebuild  N     ] dev-libs/bkt5b-1 to {fixture_env["ROOT"]}',
+                *skipped_5a,
             ],
         ),
         (
@@ -15305,6 +15325,7 @@ def test_upstream_backtracking_pg345_pins_mergelists(emerge_binary, fixture_env)
             [
                 f'[ebuild  N     ] dev-libs/bkt5a-1 to {fixture_env["ROOT"]}',
                 f'[ebuild  N     ] dev-libs/bkt5b-1 to {fixture_env["ROOT"]}',
+                *skipped_5a,
             ],
         ),
     ]
@@ -15901,6 +15922,10 @@ def test_upstream_blocker_pg0_all_orders_pin_x1_and_uninstall_y1(
     Merge-scheduled nodes and headers stay bare (no `to '<root>'` /
     `for <root>`), following the slot-collision notice per #230's
     directive.
+
+    Changed 2026-12-28: every order prints the block of order `b c a`. The six
+    orders make the same plan and leave out the same X-3; Portage reports it in
+    two of them, X-2 in two and nothing in two, by the order it met the atoms.
     """
     env = dict(fixture_env)
     uninstall_rows = [
@@ -15908,23 +15933,10 @@ def test_upstream_blocker_pg0_all_orders_pin_x1_and_uninstall_y1(
         '[blocks b      ] =dev-libs/blk0y-1 ("=dev-libs/blk0y-1" is soft blocking dev-libs/blk0x-1)',
     ]
 
-    def warn(skipped_version, atom, parent):
-        return [
-            f"dev-libs/blk0x:0{_for_root(fixture_env["ROOT"])}",
-            "",
-            f"  dev-libs/blk0x-{skipped_version} (ebuild)",
-            f"    needs: {atom}",
-            f"    by:    dev-libs/{parent}-1 (ebuild, to be merged)",
-            "",
-        ]
-
     warn_header = [
         "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:",
         "",
     ]
-    warn_x2_b = warn("2", "<dev-libs/blk0x-2", "blk0b")
-    warn_x3_b = warn("3", "<dev-libs/blk0x-2", "blk0b")
-    warn_x3_c = warn("3", "<dev-libs/blk0x-3", "blk0c")
     # #129 review round 2: Portage's one-entry-per-slot shape for order
     # `b c a` (bed `l0-fx-20260927T125711Z`) — one `-3` block with
     # both parents inside, not one block per parent.
@@ -15938,19 +15950,8 @@ def test_upstream_blocker_pg0_all_orders_pin_x1_and_uninstall_y1(
         "    by:    dev-libs/blk0c-1 (ebuild, to be merged)",
         "",
     ]
-    cases = [
-        (["blk0a", "blk0b", "blk0c"], warn_header + warn_x2_b),
-        (["blk0a", "blk0c", "blk0b"], []),
-        (["blk0b", "blk0a", "blk0c"], warn_header + warn_x2_b),
-        (["blk0b", "blk0c", "blk0a"], warn_header + warn_x3_bc),
-        (["blk0c", "blk0a", "blk0b"], []),
-        # Order `c b a`: Portage prints the same one `-3` block with both
-        # parents as `b c a` (bed `l0-fx-20260927T132853Z`, all six orders
-        # oracled; #129's output equals Portage's in every order modulo the
-        # USE/ROOT normalisation above).
-        (["blk0c", "blk0b", "blk0a"], warn_header + warn_x3_bc),
-    ]
-    for order, warning in cases:
+    warning = warn_header + warn_x3_bc
+    for order in itertools.permutations(["blk0a", "blk0b", "blk0c"]):
         atoms = [f"dev-libs/{p}" for p in order]
         run = _run([str(emerge_binary)], ["--pretend", "--backtrack=0", *atoms], env)
         assert run.returncode == 0
@@ -17218,6 +17219,29 @@ def test_columns_columnwidth_falls_back_to_default_on_an_unparsable_value(
     )
 
 
+def _skipped_block(root, name, newest, *refusals):
+    """The lines that say who refuses `newest` of `name` in a finished plan."""
+    lines = [f"dev-libs/{name}:0{_for_root(root)}", "", f"  dev-libs/{name}-{newest} (ebuild)"]
+    for atom, parent in refusals:
+        lines += [f"    needs: {atom}", f"    by:    {parent} (ebuild, to be merged)"]
+    return [*lines, ""]
+
+
+_SKIPPED_HEADER = [
+    "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:",
+    "",
+]
+
+
+def _old_consumer_skips_target(root):
+    return _SKIPPED_HEADER + _skipped_block(
+        root,
+        "slotconflicttarget",
+        "2.0",
+        ("<dev-libs/slotconflicttarget-2.0", "dev-libs/slotconflictoldconsumer-1.0"),
+    )
+
+
 def test_solvable_slot_conflict_is_reconciled_by_backtracking(emerge_binary, fixture_env):
     """dev-libs/slotconflictparent pulls in slotconflictnewconsumer (bare
     RDEPEND on slotconflicttarget, resolves the best version, 2.0, first)
@@ -17227,7 +17251,7 @@ def test_solvable_slot_conflict_is_reconciled_by_backtracking(emerge_binary, fix
     backtracking retry (Portage _emerge/resolver/backtracking.py driven by
     _process_slot_conflicts) re-resolves the whole graph with both
     constraints enforced together: slotconflicttarget settles on 1.0 and
-    no [slot conflict] line is printed."""
+    no [slot conflict] line is printed. The plan says why 2.0 is left out."""
     result = _run([str(emerge_binary)], ["--pretend", "dev-libs/slotconflictparent"], fixture_env)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
@@ -17235,7 +17259,7 @@ def test_solvable_slot_conflict_is_reconciled_by_backtracking(emerge_binary, fix
         f'[ebuild  N     ] dev-libs/slotconflictnewconsumer-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictoldconsumer-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictparent-1.0 to {fixture_env["ROOT"]}',
-    ]
+    ] + _old_consumer_skips_target(fixture_env["ROOT"])
 
 
 def test_backtrack_zero_disables_slot_conflict_reconciliation(emerge_binary, fixture_env):
@@ -17244,14 +17268,15 @@ def test_backtrack_zero_disables_slot_conflict_reconciliation(emerge_binary, fix
     forms at any budget -- the walk resolves last-declared-first (Portage's
     stack), so the old consumer graphs 1.0 first and the bare dep reuses
     it (Portage `--debug` never prints `Slot conflict handler started.`
-    here, S0 matrix oracle) -- so bt0 settles silently on 1.0 with rc 0,
-    exactly like the default budget. `--backtrack=1` agrees."""
+    here, S0 matrix oracle) -- so bt0 settles on 1.0 with rc 0,
+    exactly like the default budget. `--backtrack=1` agrees. Portage says nothing
+    of the 2.0 left out; portuale names what refuses it at every budget."""
     reconciled = [
         f'[ebuild  N     ] dev-libs/slotconflicttarget-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictnewconsumer-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictoldconsumer-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictparent-1.0 to {fixture_env["ROOT"]}',
-    ]
+    ] + _old_consumer_skips_target(fixture_env["ROOT"])
     r0 = _run(
         [str(emerge_binary)],
         ["--pretend", "--backtrack=0", "dev-libs/slotconflictparent"],
@@ -17949,7 +17974,7 @@ def test_multiple_top_level_atoms_reconcile_a_solvable_slot_conflict_between_tar
         f'[ebuild  N     ] dev-libs/slotconflicttarget-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictnewconsumer-1.0 to {fixture_env["ROOT"]}',
         f'[ebuild  N     ] dev-libs/slotconflictoldconsumer-1.0 to {fixture_env["ROOT"]}',
-    ]
+    ] + _old_consumer_skips_target(fixture_env["ROOT"])
 
 
 def test_multiple_top_level_atoms_report_an_unsolvable_slot_conflict_between_targets(
