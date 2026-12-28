@@ -111,14 +111,7 @@ def _run(emerge_binary, env, args):
     "solver",
     [
         [],
-        pytest.param(
-            ["--solver=pubgrub"],
-            id="pubgrub",
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="pubgrub keeps the blocker of an unchosen || arm in solver_bridge, outside the R1 lane",
-            ),
-        ),
+        ["--solver=pubgrub"],
     ],
     ids=["default", "pubgrub"],
 )

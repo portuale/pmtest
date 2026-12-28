@@ -74,16 +74,7 @@ def _rows(run):
 
 
 def _solver_param(solver):
-    if not solver:
-        return pytest.param(solver, id="default")
-    return pytest.param(
-        solver,
-        id="pubgrub",
-        marks=pytest.mark.xfail(
-            strict=False,
-            reason="pubgrub bridge does not apply minimize_children to chosen atoms (solver_bridge, outside the R1 lane)",
-        ),
-    )
+    return pytest.param(solver, id="default" if not solver else "pubgrub")
 
 
 @pytest.mark.parametrize(

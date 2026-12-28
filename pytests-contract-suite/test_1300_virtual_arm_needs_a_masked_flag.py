@@ -73,14 +73,7 @@ def _scenario(tmp_path):
     "solver",
     [
         [],
-        pytest.param(
-            ["--solver=pubgrub"],
-            id="pubgrub",
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="pubgrub does not expand a non-installed virtual arm or apply use.mask there in solver_bridge, outside the R1 lane",
-            ),
-        ),
+        ["--solver=pubgrub"],
     ],
     ids=["default", "pubgrub"],
 )

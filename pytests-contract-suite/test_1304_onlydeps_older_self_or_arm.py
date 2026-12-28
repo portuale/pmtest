@@ -90,14 +90,7 @@ def _run(emerge_binary, env, args):
     "solver",
     [
         [],
-        pytest.param(
-            ["--solver=pubgrub"],
-            id="pubgrub",
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="pubgrub drops the older-self arm under --onlydeps in solver_bridge, outside the R1 lane",
-            ),
-        ),
+        ["--solver=pubgrub"],
     ],
     ids=["default", "pubgrub"],
 )
