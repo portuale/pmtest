@@ -107,7 +107,8 @@
           "net-analyzer_wireshark", "net-misc_networkmanager", "www-client_firefox",
           "x11-base_xorg-server", "x11-libs_gtk__3",
           "app-admin_sudo", "virtual_mta", "dev-qt_qtbase_6", "www-servers_apache",
-          "x11-wm_i3", "media-libs_mesa"]
+          "x11-wm_i3", "media-libs_mesa",
+          "kde-frameworks_kcoreaddons"]
   match: "merge order diverges"
   reason: >
     Backlog #558 closing re-triage (2026-11-09, bed l0-20261109T191937Z): a
@@ -120,7 +121,9 @@
     the same packages on both sides (no missing or extra row in those cells; the order row is
     the only finding besides the libclc block of mesa), and that run's invariants check
     reports 0 violations over all 120 portuale plans (and 0 on Portage's), so each plan is a
-    legal order (charter property 2). Masking tradeoff: this hides any order
+    legal order (charter property 2). kde-frameworks_kcoreaddons joined on 2026-12-28 (bed
+    l0-20261228T114646Z): the same 85 rows, with the unrelated libXmu and w3m next to each
+    other in the opposite order. Masking tradeoff: this hides any order
     divergence in these cells; the health run, not this bed, is the gate
     for a real order defect.
   owner: charter
@@ -297,7 +300,7 @@
   layer: l0
   categories: [missing]
   slugs: ["gnome-base_gnome-shell"]
-  match: "(dev-libs/boehm-gc-|virtual/w3m-|www-client/w3m-)"
+  match: ["ebuild dev-libs/boehm-gc-", "ebuild virtual/w3m-", "ebuild www-client/w3m-"]
   reason: >
     xmlto and docbook-sgml-utils each need one text browser, in opposite order of
     preference (w3m first, lynx first). One is enough for both. Portuale takes lynx,
