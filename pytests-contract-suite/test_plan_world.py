@@ -1843,15 +1843,14 @@ def test_1473_the_fast_plan_still_holds_for_a_consumer_a_depclean_keeps(
     assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
 
 
-def test_1473_the_fast_plan_unmerges_a_blocking_holder_the_plan_abandons(mrg_binary, fixture_env, tmp_path):
-    """Root `i850d`: only the recorded dependencies of the installed `p850tgt-0` (no ebuild left) name `p850inst-1`,
-    whose blocker matches `p850tgt-2`. The upgrade replaces that record, so nothing needs
-    `p850inst-1` at the end and it is unmerged in the same plan."""
-    env = _root_766(fixture_env, tmp_path, "i850d")
-    run = _fast_1473(mrg_binary, env)
-    assert "dev-libs/p850tgt-2" in _built_838(run), run.stdout
-    rows = [line for line in run.stdout.splitlines() if line.startswith("[uninstall")]
-    assert rows == ["[uninstall     ] dev-libs/p850inst-1:0"], run.stdout
-    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "-v", "--sort", "depend"],
-                        capture_output=True, text=True, env=env, check=False)
-    assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
+def test_1478_every_planner_unmerges_a_blocking_holder_the_plan_abandons(
+        mrg_binary, emerge_binary, fixture_env, tmp_path):
+    """Root `i850d`: only the recorded dependencies of the installed `p850tgt-0` (no ebuild left) name
+    `p850inst-1`, whose blocker matches `p850tgt-2`. The upgrade replaces that record, so nothing needs
+    `p850inst-1` at the end: every planner takes `p850tgt-2` and unmerges it in the same plan."""
+    for label, text, js, vdb in _plans_838(mrg_binary, emerge_binary, fixture_env, tmp_path, "i850d"):
+        assert text.returncode == 0, (label, text.stdout, text.stderr)
+        assert "dev-libs/p850tgt-2" in _built_838(text), (label, text.stdout)
+        rows = [line for line in text.stdout.splitlines() if line.startswith("[uninstall")]
+        assert len(rows) == 1 and "p850inst-1" in rows[0], (label, text.stdout)
+        assert _new_failures_838(js, vdb) == [], label
