@@ -248,6 +248,12 @@ _ROOTS_766 = {
     # #1479: the consumer recorded only its tree's version pin, no `:=` binding.
     "vpin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", "=dev-libs/p569prov-5.42*", "")]),
     "vpingone": (["dev-libs/p569prov", "dev-libs/p766gone"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
+    # #1477: the consumer accepts the intermediate provider 2, not the newest 3. `i1477w` also
+    # has the provider in the world.
+    "i1477": (["dev-libs/p1477user"],
+              [("dev-libs/p1477prov-1", "", ""), ("dev-libs/p1477user-1", "<dev-libs/p1477prov-3", "")]),
+    "i1477w": (["dev-libs/p1477prov", "dev-libs/p1477user"],
+               [("dev-libs/p1477prov-1", "", ""), ("dev-libs/p1477user-1", "<dev-libs/p1477prov-3", "")]),
 }
 
 
