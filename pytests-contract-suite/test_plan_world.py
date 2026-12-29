@@ -245,6 +245,9 @@ _ROOTS_766 = {
     # #852: `b44w` plus a second installed consumer of the provider that the world keeps as well.
     "m852": (["dev-libs/p844blk", "dev-libs/p573virt", "dev-libs/p852c"],
              [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p852c-1", _PIN_766, "")]),
+    # #1479: the consumer recorded only its tree's version pin, no `:=` binding.
+    "vpin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", "=dev-libs/p569prov-5.42*", "")]),
+    "vpingone": (["dev-libs/p569prov", "dev-libs/p766gone"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
 }
 
 
@@ -1854,3 +1857,45 @@ def test_1478_every_planner_unmerges_a_blocking_holder_the_plan_abandons(
         rows = [line for line in text.stdout.splitlines() if line.startswith("[uninstall")]
         assert len(rows) == 1 and "p850inst-1" in rows[0], (label, text.stdout)
         assert _new_failures_838(js, vdb) == [], label
+
+
+@pytest.mark.parametrize(("name", "kept", "consumer", "puller"), [
+    pytest.param("pull", True, "p573virt-1", "p569pull-1", id="pull"),
+    pytest.param("use", True, "p573virt-1", "p838use-1", id="use"),
+    pytest.param("dual", True, "p838dual-1", "p569pull-1", id="dual"),
+    pytest.param("a10", True, "p573virt-1", None, id="a10"),
+    pytest.param("vpin", True, "p573virt-1", None, id="pin-in-world"),
+    pytest.param("vpin", "vdb", "p573virt-1", None, id="pin-outside-walk"),
+    pytest.param("vpingone", True, "p766gone-1", None, id="pin-no-ebuild"),
+])
+def test_1479_the_fast_plan_holds_and_names_every_consumer(mrg_binary, fixture_env, tmp_path, name, kept, consumer, puller):
+    """Backlog #1479, charter property 1. `mrg --plan-world` keeps `p569prov` at 5.42 for a kept
+    consumer whose pin the upgrade would break, moves the package that asked for 5.44 to its older
+    version, and names the consumer."""
+    env = _root_766(fixture_env, tmp_path, name, kept=kept)
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569prov-5.44" not in run.stdout, run.stdout
+    if puller:
+        assert f"] dev-libs/{puller}:0" in run.stdout, run.stdout
+    assert re.search(r"plan-world: dev-libs/p569prov:0 stays at 5\.42, not 5\.44: .*"
+                     rf"dev-libs/{consumer}\b.*which the plan keeps", run.stderr), run.stderr
+    assert "stale slot-operator binding" not in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert js.returncode == 0, (js.stdout, js.stderr)
+    doc = hc.parse_json_output(js.stdout)
+    found = [f for f in hc.check_document(doc, tmp_path / "root/var/db/pkg") if f.is_failure and not f.pre_existing]
+    assert not found, found
+
+
+def test_1479_an_abandoned_pin_consumer_holds_nothing(mrg_binary, fixture_env, tmp_path):
+    """Backlog #1479 keeps #1473: with no set needing `p573virt-1`, the fast plan takes `p569prov-5.44`
+    and names the consumer a depclean removes."""
+    env = _root_766(fixture_env, tmp_path, "vpin")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569prov-5.44" in run.stdout, run.stdout
+    assert "nothing needs dev-libs/p573virt, so it holds nothing back" in run.stderr, run.stderr
