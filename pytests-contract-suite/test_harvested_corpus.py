@@ -15,6 +15,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 import corpus
+import pytest
 from conftest import _ENV_CONFIG_VARS
 
 
@@ -105,6 +106,20 @@ def test_blessing_from_several_xdist_workers_keeps_every_workers_rows(tmp_path, 
     assert got["t.py::test_c#0"]["stdout"] == "old\n"
 
 
+def test_the_resolution_time_is_not_drift():
+    """Only the measured time differs, so the row still matches."""
+    class R:
+        returncode, stderr = 0, ""
+        stdout = "Dependency resolution took 0.02 s (backtrack: 0/20).\n"
+
+    ident = corpus.case_identity(["--pretend", "a/b"], {})
+    stored = {**ident, "rc": 0, "stderr": "",
+              "stdout": "Dependency resolution took 0.01 s (backtrack: 0/20).\n"}
+    assert corpus.compare("k", stored, ["--pretend", "a/b"], {}, R()) is None
+    R.stdout = R.stdout.replace("0/20", "1/20")
+    assert corpus.compare("k", stored, ["--pretend", "a/b"], {}, R())
+
+
 def test_nodekey_ignores_the_suite_dir_whatever_the_cwd_and_param_slashes():
     """Backlog #678: pytest run from inside the suite dir yields ids with no
     directory prefix; a `/` in a parameter id (`y/n`) was then taken for the
@@ -135,7 +150,8 @@ def test_drift_is_detected_for_a_slash_param_id_from_the_suite_dir(monkeypatch):
     monkeypatch.setattr(corpus, "case_identity", lambda a, e: ident)
     token = corpus.current_nodeid.set("t.py::test_x[y/n]")
     try:
-        key, message = corpus.check_contract_call(["--pretend", "a/b"], {}, R())
+        with pytest.warns(corpus.CorpusDrift):
+            key, message = corpus.check_contract_call(["--pretend", "a/b"], {}, R())
     finally:
         corpus.current_nodeid.reset(token)
         monkeypatch.setattr(corpus, "_nodeid_index", None)

@@ -28,6 +28,7 @@ import hashlib
 import json
 import lzma
 import os
+import re
 import threading
 import warnings
 from pathlib import Path
@@ -62,11 +63,18 @@ def denormalize(text: str) -> str:
     return text.replace("<TMP>", _basetemp[0]) if _basetemp else text
 
 
+_RESOLUTION_TIME = re.compile(r"(Dependency resolution took )\d+\.\d+ s")
+
+
 def trim_padding(text: str) -> str:
     """Drop per-line trailing whitespace. Conflict-block caret markers pad
     to a width that encodes the checkout path length (`installed in
     '<root>'` lines), so an entry harvested at a different path length can
-    never match byte-for-byte; trailing whitespace carries no semantics."""
+    never match byte-for-byte; trailing whitespace carries no semantics.
+
+    The resolution time is zeroed too: it follows the machine's load, so a
+    stored row would otherwise drift from one run to the next."""
+    text = _RESOLUTION_TIME.sub(r"\g<1>0.00 s", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
 
 
