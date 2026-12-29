@@ -82,7 +82,8 @@ def test_keep_going_drops_the_failed_package_and_its_dependents(
     world = (root / "var/lib/portage/world").read_text()
     assert f"{CATEGORY}/{GOOD}" in world, out
     assert f"{CATEGORY}/{BAD}" not in world, out
-    flat = " ".join(out.split())
+    # The note wraps with the root path, so drop the "*" line markers.
+    flat = " ".join(word for word in out.split() if word != "*")
     assert "pretend refused" in flat, out
     assert "Failed to emerge" in flat and f"{BAD}-1" in flat, out
     assert f"{CHILD}-1" in flat and "dropped because" in flat, out
