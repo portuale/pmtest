@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: provider with a consumer that accepts only an intermediate version, v1
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=2104565b2cc5e898e8ddf3f6bc657d61

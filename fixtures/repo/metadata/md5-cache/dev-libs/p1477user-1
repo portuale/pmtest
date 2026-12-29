@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: consumer that accepts the intermediate provider but not the newest
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=<dev-libs/p1477prov-3
+SLOT=0
+_md5_=3679aaa1e51240b170786e42e5695e98

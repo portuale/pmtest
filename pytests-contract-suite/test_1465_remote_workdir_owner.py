@@ -35,7 +35,8 @@ def test_a_missing_work_directory_is_made_and_kept(mrg_binary, fixture_env, tmp_
     rc, out = _run(mrg_binary, fixture_env, tmp_path, work)
     assert rc == 0, out
     assert "workdir-usable: ok" in out, out
-    assert work.stat().st_mode & 0o7777 == 0o755
+    # Packages are unpacked here, so other users may not look inside (#1481).
+    assert work.stat().st_mode & 0o7777 == 0o700
 
 
 @pytest.mark.parametrize("how", ["writable", "sticky", "link"])
