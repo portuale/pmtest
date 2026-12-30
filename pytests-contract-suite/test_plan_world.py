@@ -134,6 +134,7 @@ _BIND_766 = "dev-libs/p569prov:0/5.42="
 _PIN_766 = "=dev-libs/p569prov-5.42* " + _BIND_766
 _NEW_766 = "dev-libs/p569prov-5.44"
 _PIN_B_838 = "=dev-libs/p838b-1* dev-libs/p838b:0/1="
+_OR_1485 = "|| ( =dev-libs/p569prov-5.42* =dev-libs/p838b-1* )"
 # Roots: name -> (world atoms added, installed entries added as (cpv, RDEPEND, DEPEND)).
 _ROOTS_766 = {
     "ctl": ([], []),
@@ -258,6 +259,12 @@ _ROOTS_766 = {
     "i1492": (["dev-libs/p1492user"],
               [("dev-libs/p1492prov-1", "", "", "0/1"),
                ("dev-libs/p1492user-1", "dev-libs/p1492prov:0/1=", "")]),
+    # #1485: the consumer recorded a `||`; its second branch is still met after the provider moves.
+    # `vor`: the tree of `p573virt` needs the old provider. `vorw`: the tree of `p698rebuild` accepts any.
+    "vor": (["dev-libs/p569prov"],
+            [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p573virt-1", _OR_1485, "")]),
+    "vorw": (["dev-libs/p569prov", "dev-libs/p698rebuild"],
+             [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p698rebuild-1", _OR_1485, "")]),
 }
 
 
@@ -1909,3 +1916,20 @@ def test_1479_an_abandoned_pin_consumer_holds_nothing(mrg_binary, fixture_env, t
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "p569prov-5.44" in run.stdout, run.stdout
     assert "nothing needs dev-libs/p573virt, so it holds nothing back" in run.stderr, run.stderr
+
+
+@pytest.mark.parametrize(("name", "kept", "consumer"), [
+    pytest.param("vor", "vdb", "p573virt", id="outside-walk"),
+    pytest.param("vorw", False, "p698rebuild", id="in-world"),
+])
+def test_1485_another_or_branch_still_met_holds_nothing(mrg_binary, fixture_env, tmp_path, name, kept, consumer):
+    """Backlog #1485, charter properties 1 and 3. The consumer recorded
+    `|| ( =p569prov-5.42* =p838b-1* )` and `p838b-1` stays installed, so the record is still met once
+    `p569prov` moves: the fast plan takes 5.44, holds nothing and leaves the consumer alone."""
+    env = _root_766(fixture_env, tmp_path, name, kept=kept)
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert "p569prov-5.44" in run.stdout, (run.stdout, run.stderr)
+    assert "which the plan keeps" not in run.stderr, run.stderr
+    assert consumer not in run.stdout, run.stdout
