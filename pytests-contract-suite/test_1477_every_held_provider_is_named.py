@@ -43,6 +43,20 @@ def test_1477_pubgrub_names_the_consumer_that_accepts_only_an_intermediate_versi
     assert "To let it move: emerge --unmerge dev-libs/p1477user\n" in out, out
 
 
+@pytest.mark.parametrize("solver", ["", "pubgrub"], ids=["default", "pubgrub"])
+def test_1487_a_shallow_update_takes_the_intermediate_version_the_consumer_accepts(
+        emerge_binary, fixture_env, tmp_path, solver):
+    """`-u` without `--deep`, provider and consumer in @world: both solvers move the provider
+    to 2, the newest version `p1477user-1` accepts, and name the consumer that holds 3."""
+    env = _root_766(fixture_env, tmp_path, "i1477w")
+    out = _emerge(emerge_binary, env, solver, "--update")
+    assert "p1477prov-2 [1]" in _rows_826(out), out
+    assert "p1477prov-3" not in _rows_826(out), out
+    assert out.count(_HEADER) == 1, out
+    assert out.count("\n  not merged: 3 (dev-libs/p1477user-1 needs <dev-libs/p1477prov-3)\n") == 1, out
+    assert "To let it move: emerge --unmerge dev-libs/p1477user\n" in out, out
+
+
 @pytest.mark.parametrize("args", [("--update",), ("--update", "--deep")], ids=["u", "uD"])
 @pytest.mark.parametrize("root", ["prov", "r698", "outr"])
 def test_1477_no_consumer_is_named_where_nothing_is_held(
