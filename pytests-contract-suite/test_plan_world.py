@@ -254,6 +254,10 @@ _ROOTS_766 = {
               [("dev-libs/p1477prov-1", "", ""), ("dev-libs/p1477user-1", "<dev-libs/p1477prov-3", "")]),
     "i1477w": (["dev-libs/p1477prov", "dev-libs/p1477user"],
                [("dev-libs/p1477prov-1", "", ""), ("dev-libs/p1477user-1", "<dev-libs/p1477prov-3", "")]),
+    # #1492: the provider has a revision bump inside the bound sub-slot and a newer sub-slot.
+    "i1492": (["dev-libs/p1492user"],
+              [("dev-libs/p1492prov-1", "", "", "0/1"),
+               ("dev-libs/p1492user-1", "dev-libs/p1492prov:0/1=", "")]),
 }
 
 

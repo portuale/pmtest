@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #1492 same-slot sub-slot update
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p1492prov:=
+SLOT=0
+_md5_=4bbfa073723a5d63f1f7de9ed4d016e8
