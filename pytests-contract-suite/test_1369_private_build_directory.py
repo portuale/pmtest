@@ -164,6 +164,9 @@ def test_demoted_build_user_can_work_in_the_private_directories(emerge_binary, t
             "PORTAGE_LOGDIR": "",
             "PORTUALE_DETERMINISTIC": env.get("PORTUALE_DETERMINISTIC", "1"),
             "PMTEST_REPOS_FILTER": "off",
+            "PORTAGE_REPOSITORIES": (
+                Path(env["PORTAGE_CONFIGROOT"]) / "etc/portage/repos.conf"
+            ).read_text(),
         }
         result = subprocess.run(
             [

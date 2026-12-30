@@ -27,6 +27,7 @@ from pathlib import Path
 from conftest import (
     configroot_updates_dirs,
     fixtures_copytree_ignore,
+    repos_pin_absolute,
     repos_pin_text,
     seed_updates_record,
     with_other_running_root,
@@ -742,6 +743,9 @@ def _remote_env(fixture_env, sshd_client):
     # trust lines, merge file outcomes on fixture-only packages), not
     # repo-set-sensitive.
     env["PMTEST_REPOS_FILTER"] = "off"
+    # The bypass shows the host repos.conf again, so pin the repo set. The
+    # locations are absolute: the config root is a pulled copy.
+    env["PORTAGE_REPOSITORIES"] = repos_pin_absolute(FIXTURES_ROOT)
     return env
 
 
@@ -8015,6 +8019,7 @@ def test_merge_skips_an_identical_file_preserving_ownership(emerge_binary, tmp_p
         # work inside the suite's repos.conf-filter user namespace, so it
         # bypasses the filter and runs unfiltered like the suite always did.
         "PMTEST_REPOS_FILTER=off",
+        f"PORTAGE_REPOSITORIES={repos_pin_absolute(FIXTURES_ROOT)}",
     ]
     ebuild_link = tmp_path / "ebuild"
     ebuild_link.symlink_to(Path(emerge_binary).resolve())

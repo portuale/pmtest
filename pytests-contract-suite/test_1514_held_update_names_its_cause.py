@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from playground_support import Playground
+from playground_support import Playground, both_solvers
 
 _SKIPPED = "skipped due to unsatisfied dependencies"
 
@@ -32,9 +32,10 @@ def _run(tmp_path, emerge_binary, *args, needs="dev-libs/p1514p"):
     return run
 
 
+@both_solvers
 @pytest.mark.parametrize("deep", [[], ["--deep"]], ids=["shallow", "deep"])
-def test_1514_the_skipped_row_names_its_holder(emerge_binary, tmp_path, deep):
-    run = _run(tmp_path, emerge_binary, "--update", *deep)
+def test_1514_the_skipped_row_names_its_holder(emerge_binary, tmp_path, solver, deep):
+    run = _run(tmp_path, emerge_binary, *solver, "--update", *deep)
     assert re.search(
         r"\ndev-libs/p1514a:0 for \S+\n"
         r"  it needs >=dev-libs/p1514p-1\.1:1, and dev-libs/p1514h-1 needs =dev-libs/p1514p-1\.0\n"
@@ -48,3 +49,12 @@ def test_1514_a_dependency_nobody_holds_is_still_listed(emerge_binary, tmp_path,
     run = _run(tmp_path, emerge_binary, "--update", *deep, needs="dev-libs/p1514gone")
     assert _SKIPPED in run.out, run.out
     assert "it needs" not in run.out, run.out
+
+
+@pytest.mark.parametrize("deep", [[], ["--deep"]], ids=["shallow", "deep"])
+def test_1514_pubgrub_says_nothing_of_a_package_without_a_newer_version(
+    emerge_binary, tmp_path, deep
+):
+    """Only a package whose own update is stopped is listed."""
+    run = _run(tmp_path, emerge_binary, "--solver=pubgrub", "--update", *deep)
+    assert "dev-libs/p1514h:0 for" not in run.out, run.out

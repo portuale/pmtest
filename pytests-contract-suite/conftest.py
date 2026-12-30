@@ -1,4 +1,5 @@
 import configparser
+import re
 import fcntl
 import getpass
 import hashlib
@@ -687,6 +688,16 @@ def repos_pin_text(fixtures_root) -> str:
     for path in sorted(p for p in repos_dir.rglob("*") if p.is_file()):
         parts.append(path.read_text())
     return "\n".join(parts)
+
+
+def repos_pin_absolute(config_root) -> str:
+    """`repos_pin_text` with every location absolute, for a run whose
+    config root is a copy of `config_root`, or that sets no config root."""
+    return re.sub(
+        r"(?m)^location = (?!/)",
+        f"location = {config_root}/",
+        repos_pin_text(config_root),
+    )
 
 
 @pytest.fixture(scope="session", autouse=True)

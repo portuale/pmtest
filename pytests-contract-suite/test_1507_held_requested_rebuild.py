@@ -38,16 +38,57 @@ def test_1507_a_held_package_takes_its_rebuilt_binary(emerge_binary, tmp_path, s
     assert f"[binary] {X}-1" in rows, rows
 
 
-# pubgrub implements none of these three options, held or not.
-@pytest.mark.parametrize(
-    "option,installed_x",
-    [
-        ("--changed-deps=y", {"RDEPEND": ""}),
-        ("--changed-slot=y", {"SLOT": "0/old"}),
-        ("--newrepo", {"repository": "other"}),
-    ],
-    ids=["changed-deps", "changed-slot", "newrepo"],
-)
-def test_1507_a_held_package_is_rebuilt_when_asked(emerge_binary, tmp_path, option, installed_x):
-    rows = _rows(tmp_path, emerge_binary, ["-uD", option], installed_x)
+CHANGED = [
+    ("--changed-deps=y", {"RDEPEND": ""}),
+    ("--changed-slot=y", {"SLOT": "0/old"}),
+    ("--newrepo", {"repository": "other"}),
+]
+CHANGED_IDS = ["changed-deps", "changed-slot", "newrepo"]
+
+
+@both_solvers
+@pytest.mark.parametrize("option,installed_x", CHANGED, ids=CHANGED_IDS)
+def test_1507_a_held_package_is_rebuilt_when_asked(
+    emerge_binary, tmp_path, solver, option, installed_x
+):
+    rows = _rows(tmp_path, emerge_binary, [*solver, "-uD", option], installed_x)
     assert f"[ebuild] {X}-1" in rows, rows
+
+
+def _unheld(tmp_path, emerge_binary, installed_x, *args):
+    """`x` installed and current, needed by the world package `a`."""
+    ebuilds = {
+        f"{X}-1": {"RDEPEND": "dev-libs/p1507y"},
+        "dev-libs/p1507y-1": {},
+        "dev-libs/p1507a-1": {"RDEPEND": X},
+    }
+    installed = dict(ebuilds)
+    installed[f"{X}-1"] = ebuilds[f"{X}-1"] | installed_x
+    playground = Playground(
+        tmp_path, emerge_binary, ebuilds=ebuilds, installed=installed,
+        world=["dev-libs/p1507a"],
+    )
+    run = playground.run("--getbinpkg=n", *args)
+    assert run.returncode == 0, run.out
+    return Playground.rows(run)
+
+
+@both_solvers
+@pytest.mark.parametrize("option,installed_x", CHANGED, ids=CHANGED_IDS)
+@pytest.mark.parametrize(
+    "args", [["-uD", "@world"], ["-D", "@world"], [X]], ids=["uD", "D", "named"]
+)
+def test_1515_a_reached_package_is_rebuilt_when_asked(
+    emerge_binary, tmp_path, solver, option, installed_x, args
+):
+    rows = _unheld(tmp_path, emerge_binary, installed_x, *solver, option, *args)
+    assert rows == [f"[ebuild] {X}-1"], rows
+
+
+@both_solvers
+@pytest.mark.parametrize("option,installed_x", CHANGED, ids=CHANGED_IDS)
+def test_1515_a_dependency_out_of_reach_is_left_alone(
+    emerge_binary, tmp_path, solver, option, installed_x
+):
+    rows = _unheld(tmp_path, emerge_binary, installed_x, *solver, option, "-u", "@world")
+    assert rows == [], rows

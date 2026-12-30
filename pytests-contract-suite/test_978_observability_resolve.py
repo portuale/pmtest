@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import fixtures_copytree_ignore, seed_updates_record
+from conftest import fixtures_copytree_ignore, repos_pin_absolute, seed_updates_record
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -148,6 +148,7 @@ def test_978_nonroot_pretend_is_silent(emerge_binary, fixture_env, tmp_path):
     env["EPREFIX"] = str(eprefix)
     env["FEATURES"] = _with_observability(env.get("FEATURES", ""))
     env["PMTEST_REPOS_FILTER"] = "off"
+    env["PORTAGE_REPOSITORIES"] = repos_pin_absolute(env["PORTAGE_CONFIGROOT"])
     env.pop("PORTUALE_EVENT_FD", None)
     argv = [str(emerge_binary), "-puDN", "@world"]
 

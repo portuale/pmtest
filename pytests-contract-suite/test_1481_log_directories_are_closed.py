@@ -18,6 +18,7 @@ import grp
 import hashlib
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -75,7 +76,11 @@ def test_a_new_log_directory_is_closed(emerge_binary, tmp_path):
     # The repos filter's user namespace shows the caller's own group as
     # `portage`, so the group on disk can only be read without it.
     env["PMTEST_REPOS_FILTER"] = "off"
+    # The bypass shows the host repos.conf again, so pin the repo set.
+    conf = Path(env["PORTAGE_CONFIGROOT"]) / "etc/portage/repos.conf"
+    env["PORTAGE_REPOSITORIES"] = conf.read_text()
     out = _merge(emerge_binary, env)
+    assert "Global Updates" not in out, out
     assert _mode(logdir) == 0o2770, out
     assert _mode(logdir / "elog") == 0o2775, out
     assert logdir.stat().st_gid == gid, out
