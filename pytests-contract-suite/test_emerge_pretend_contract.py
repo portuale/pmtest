@@ -25165,6 +25165,9 @@ def test_oracle_no_aggressive_downgrade(
     `ffmpeg` lines at all). MATCHES Portage. (The `conflict_downgrade` guards
     that police finer variants of this live in backlog #35, not #23.)
 
+    portuale says which consumer keeps `libvpx` below 1.8.0 (the plan
+    names the consumer), which Portage does not.
+
     Backlog #484 (supersedes the #205 assertions): host Portage 3.0.82.2
     prints NO missed-update notice here. Installed firefox's `=1.7*:0=`
     pin puts the installed libvpx node in the graph first, and ffmpeg's
@@ -25207,7 +25210,10 @@ def test_oracle_no_aggressive_downgrade(
     merges = _b1_merges(rust.stdout)
     assert not [ln for ln in merges if "firefox" in ln or "libvpx" in ln or "ffmpeg" in ln]
     assert "skipped due to a dependency conflict" not in rust.stdout
-    assert "libvpx" not in rust.stdout
+    assert (
+        "\n  not merged: 1.8.0 (www-client/firefox-69.0 needs =media-libs/libvpx-1.7*:0=[postproc])\n"
+        in rust.stdout
+    ), rust.stdout
 
 
 def test_oracle_non_slot_operator_update_selects_new_slot(
@@ -29737,10 +29743,7 @@ def test_oracle_209_backtrack_zero_enforces_a_satisfiable_consumer_pin_in_pass(
     ]
     rust = _run([str(emerge_binary)], args, env)
     assert rust.returncode == 0
-    assert rust.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/r25up-2.0 [1.0] to {env["ROOT"]}',
-        f'[ebuild  N     ] dev-libs/r25target-1.0 to {env["ROOT"]}',
-    ]
+    assert rust.stdout.splitlines() == _r25_rows_and_note(env["ROOT"])
     out = rust.stdout + rust.stderr
     assert "have been skipped" not in out
     assert "causing rebuilds" not in out
@@ -30560,6 +30563,23 @@ def test_236_collapsed_slot_operator_child_is_upgraded_by_the_update_probe(
     ]
 
 
+def _r25_rows_and_note(root):
+    """The r25 plan: two merges, then who keeps `r25lib` at 1.0."""
+    return [
+        f"[ebuild     U  ] dev-libs/r25up-2.0 [1.0] to {root}",
+        f"[ebuild  N     ] dev-libs/r25target-1.0 to {root}",
+        "",
+        "NOTE: One or more updates were not merged because an installed package cannot follow them:",
+        "",
+        f"dev-libs/r25lib:0 for {root}/",
+        "",
+        "  installed: 1.0",
+        "  not merged: 2.0 (dev-libs/r25consumer-1.0 needs <dev-libs/r25lib-2.0:0/1=)",
+        "  No visible version of dev-libs/r25consumer accepts dev-libs/r25lib-2.0.",
+        "  To let it move: emerge --unmerge dev-libs/r25consumer",
+    ]
+
+
 def test_236_r25_default_backtracking_settles_in_one_silent_pass(
     emerge_binary, fixture_env, tmp_path, fixtures_root
 ):
@@ -30579,15 +30599,13 @@ def test_236_r25_default_backtracking_settles_in_one_silent_pass(
     `r25target-1.0 [N]`, `backtrack: 0/20`, no warning; and Portage's own
     ResolverPlayground (`LLM/evidence/2026-09-29-236/playground/`
     `r25-debug.log`). Before #236 portuale selected `r25lib-2.0`,
-    restarted once (`--json` `restarts: 1`) and printed the warning."""
+    restarted once (`--json` `restarts: 1`) and printed the warning.
+    portuale does say which consumer keeps `r25lib` at 1.0."""
     env = _world_extra_env(fixture_env, tmp_path, fixtures_root, "dev-libs/r25consumer")
     args = ["--update", "--deep", "--newuse", "--oneshot", "dev-libs/r25target"]
     rust = _run([str(emerge_binary)], ["--pretend", *args], env)
     assert rust.returncode == 0
-    assert rust.stdout.splitlines() == [
-        f'[ebuild     U  ] dev-libs/r25up-2.0 [1.0] to {env["ROOT"]}',
-        f'[ebuild  N     ] dev-libs/r25target-1.0 to {env["ROOT"]}',
-    ]
+    assert rust.stdout.splitlines() == _r25_rows_and_note(env["ROOT"])
     out = rust.stdout + rust.stderr
     assert "have been skipped" not in out
     assert "causing rebuilds" not in out
