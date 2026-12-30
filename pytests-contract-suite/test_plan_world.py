@@ -276,6 +276,11 @@ _ROOTS_766 = {
             [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p573virt-1", _OR_1485, "")]),
     "vorw": (["dev-libs/p569prov", "dev-libs/p698rebuild"],
              [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p698rebuild-1", _OR_1485, "")]),
+    # #1497: the same `||` beside a `:=` binding the plan makes stale; `p1477prov-1` meets the `||`.
+    "vorstale": (["dev-libs/p569prov", "dev-libs/p838b"],
+                 [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p1477prov-1", "", ""),
+                  ("dev-libs/p573virt-1",
+                   "|| ( =dev-libs/p569prov-5.42* =dev-libs/p1477prov-1* ) dev-libs/p838b:0/1=", "")]),
 }
 
 
@@ -1965,6 +1970,7 @@ def test_1484_an_abandoned_stale_binding_is_still_reported(mrg_binary, fixture_e
 @pytest.mark.parametrize(("name", "kept", "consumer"), [
     pytest.param("vor", "vdb", "p573virt", id="outside-walk"),
     pytest.param("vorw", False, "p698rebuild", id="in-world"),
+    pytest.param("vorstale", "vdb", "p573virt", id="beside-stale-binding"),
 ])
 def test_1485_another_or_branch_still_met_holds_nothing(mrg_binary, fixture_env, tmp_path, name, kept, consumer):
     """Backlog #1485, charter properties 1 and 3. The consumer recorded
