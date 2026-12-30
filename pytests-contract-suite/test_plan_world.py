@@ -249,6 +249,12 @@ _ROOTS_766 = {
     # #1479: the consumer recorded only its tree's version pin, no `:=` binding.
     "vpin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", "=dev-libs/p569prov-5.42*", "")]),
     "vpingone": (["dev-libs/p569prov", "dev-libs/p766gone"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
+    # #1483: a world consumer with a `:=` binding and no ebuild left.
+    "gonew": (["dev-libs/p569prov", "dev-libs/p766gone"], [("dev-libs/p766gone-1", _BIND_766, "")]),
+    # #1483: the same with a version pin on `p569prov` and the binding on a second provider.
+    "gonedual": (["dev-libs/p569prov", "dev-libs/p838b", "dev-libs/p766gone"],
+                 [("dev-libs/p838b-1", "", "", "0/1"),
+                  ("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42* dev-libs/p838b:0/1=", "")]),
     # #1484: the same consumer, with nothing that needs it.
     "vpingoneout": (["dev-libs/p569prov"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
     # #1477: the consumer accepts the intermediate provider 2, not the newest 3. `i1477w` also
@@ -1946,3 +1952,24 @@ def test_1485_another_or_branch_still_met_holds_nothing(mrg_binary, fixture_env,
     assert "p569prov-5.44" in run.stdout, (run.stdout, run.stderr)
     assert "which the plan keeps" not in run.stderr, run.stderr
     assert consumer not in run.stdout, run.stdout
+
+
+@pytest.mark.parametrize(("name", "held"), [
+    pytest.param("gonew", ["p569prov:0 stays at 5\\.42, not 5\\.44"], id="binding"),
+    pytest.param("gonedual", ["p569prov:0 stays at 5\\.42, not 5\\.44", "p838b:0 stays at 1, not 2"],
+                 id="pin-and-binding"),
+])
+def test_1483_a_binding_without_an_ebuild_holds_the_provider(mrg_binary, fixture_env, tmp_path, name, held):
+    """Backlog #1483, charter property 1. The world's `p766gone-1` recorded a `:=` binding and has no
+    ebuild left, so it cannot be rebuilt: the fast plan keeps that provider, as both solvers do, and
+    names it. A version pin it records on another provider holds that one too."""
+    env = _root_766(fixture_env, tmp_path, name)
+    run = _fast_1473(mrg_binary, env)
+    assert "p569prov-5.44" not in run.stdout and "p838b-2" not in run.stdout, (run.stdout, run.stderr)
+    for line in held:
+        assert re.search(rf"plan-world: dev-libs/{line}: .*dev-libs/p766gone-1, which the plan keeps",
+                         run.stderr), run.stderr
+    assert "stale slot-operator binding" not in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert _new_failures_838(js, tmp_path / "root/var/db/pkg") == []
