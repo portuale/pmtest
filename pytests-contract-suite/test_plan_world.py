@@ -249,6 +249,8 @@ _ROOTS_766 = {
     # #1479: the consumer recorded only its tree's version pin, no `:=` binding.
     "vpin": (["dev-libs/p569prov"], [("dev-libs/p573virt-1", "=dev-libs/p569prov-5.42*", "")]),
     "vpingone": (["dev-libs/p569prov", "dev-libs/p766gone"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
+    # #1484: the same consumer, with nothing that needs it.
+    "vpingoneout": (["dev-libs/p569prov"], [("dev-libs/p766gone-1", "=dev-libs/p569prov-5.42*", "")]),
     # #1477: the consumer accepts the intermediate provider 2, not the newest 3. `i1477w` also
     # has the provider in the world.
     "i1477": (["dev-libs/p1477user"],
@@ -1907,15 +1909,26 @@ def test_1479_the_fast_plan_holds_and_names_every_consumer(mrg_binary, fixture_e
     assert not found, found
 
 
-def test_1479_an_abandoned_pin_consumer_holds_nothing(mrg_binary, fixture_env, tmp_path):
-    """Backlog #1479 keeps #1473: with no set needing `p573virt-1`, the fast plan takes `p569prov-5.44`
-    and names the consumer a depclean removes."""
-    env = _root_766(fixture_env, tmp_path, "vpin")
+@pytest.mark.parametrize(("name", "consumer"), [("vpin", "p573virt"), ("vpingoneout", "p766gone")])
+def test_1479_an_abandoned_pin_consumer_holds_nothing(mrg_binary, fixture_env, tmp_path, name, consumer):
+    """Backlog #1479 keeps #1473: with no set needing the consumer, the fast plan takes `p569prov-5.44`
+    and names the consumer a depclean removes. #1484: it recorded no `:=` binding, so no line says
+    one is stale, with an ebuild left (`vpin`) or without one."""
+    env = _root_766(fixture_env, tmp_path, name)
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "p569prov-5.44" in run.stdout, run.stdout
-    assert "nothing needs dev-libs/p573virt, so it holds nothing back" in run.stderr, run.stderr
+    assert f"nothing needs dev-libs/{consumer}, so it holds nothing back" in run.stderr, run.stderr
+    assert "stale slot-operator binding" not in run.stderr, run.stderr
+
+
+@pytest.mark.parametrize("root", ["a10", "a10pin", "d773"])
+def test_1484_an_abandoned_stale_binding_is_still_reported(mrg_binary, fixture_env, tmp_path, root):
+    """Backlog #1484. The consumer recorded `p569prov:0/5.42=`, alone (`a10`) or beside a version
+    pin: the binding is stale and stays named."""
+    run = _fast_1473(mrg_binary, _root_766(fixture_env, tmp_path, root))
+    assert "plan-world: 1 stale slot-operator binding(s) not rebuilt: dev-libs/p573virt (" in run.stderr, run.stderr
 
 
 @pytest.mark.parametrize(("name", "kept", "consumer"), [
