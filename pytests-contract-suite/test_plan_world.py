@@ -3,6 +3,7 @@ charter, not from Portage (`--plan-world` does not exist there): property 5 (a m
 it did and what it did not do), property 1 (the JSON plan is one the health checker can judge),
 and the PMS (`dependencies.tex`: everything is built, so every build-time edge binds)."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -183,6 +184,8 @@ _ROOTS_766 = {
     ),
     # #826: a world package whose only version needs the new provider, and the consumer that cannot follow.
     "a826only": (["dev-libs/p826only"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    # #1498: the same, with the world holding a package that needs `p826only`.
+    "a826dep": (["dev-libs/p826dep"], [("dev-libs/p573virt-1", _PIN_766, "")]),
     # #838: shapes the hold's required-move test and the scan's one-refusal-per-consumer left open.
     # The blocker `!>=p569prov-5.44` needs the old provider: with the provider in the world the move
     # and the blocker meet, and without the move the consumer is fine.
@@ -656,21 +659,44 @@ def test_841_a_provider_the_plan_requires_is_held_and_the_requirer_moves_to_the_
     assert not found, found
 
 
-def test_841_a_package_with_no_version_that_accepts_the_hold_is_refused(mrg_binary, fixture_env, tmp_path):
-    """Backlog #841, owner rule 2026-11-28. Root `a826only`, `mrg --plan-world`: `p826only-1` is the
-    only version and needs `p569prov-5.44`, which would leave the out-of-walk `p573virt-1` unmet. The
-    plan prints no rows, exits 1 and names the package, the consumer and the provider, as the default
-    solver does (`test_826_a_package_with_no_consistent_version_is_refused`). Before: a plan that
-    upgraded the provider and left `p573virt-1` unmet."""
-    env = _root_766(fixture_env, tmp_path, "a826only", kept="vdb")
+def _left_out_841(dropped):
+    return (
+        f"!!! Cannot install {dropped} without leaving dev-libs/p573virt-1 unsatisfied: it needs the installed\n"
+        f"!!! dev-libs/p569prov and no visible version of {dropped} works with it.\n"
+        f"!!! Unmerge dev-libs/p573virt-1 to allow the move, or drop {dropped} from the request.\n"
+    )
+
+
+@pytest.mark.parametrize(("root", "dropped"), [
+    pytest.param("a826only", ["dev-libs/p826only"], id="world-member"),
+    pytest.param("a826dep", ["dev-libs/p826only", "dev-libs/p826dep"], id="needed-by-a-world-member"),
+])
+def test_841_a_package_with_no_version_that_accepts_the_hold_is_left_out(
+        mrg_binary, fixture_env, tmp_path, root, dropped):
+    """Backlog #841 and #1498, charter properties 1 and 5. Root `a826only`, `mrg --plan-world`:
+    `p826only-1` is the only version and needs `p569prov-5.44`, which would leave the out-of-walk
+    `p573virt-1` unmet. The provider stays, the plan goes on without the package and names it, the
+    consumer and the provider, as `emerge -u @world` does. Root `a826dep`: the world holds `p826dep`,
+    which needs `p826only`, so it is left out and named too."""
+    env = _root_766(fixture_env, tmp_path, root, kept="vdb")
+    vdb = tmp_path / "root/var/db/pkg"
     run = subprocess.run([str(mrg_binary), "--plan-world", "--sort", "depend"],
                          capture_output=True, text=True, env=env, check=False)
-    assert (run.returncode, run.stdout) == (1, ""), (run.stdout, run.stderr)
-    assert run.stderr == (
-        "!!! Cannot install dev-libs/p826only without leaving dev-libs/p573virt-1 unsatisfied: it needs the installed\n"
-        "!!! dev-libs/p569prov and no visible version of dev-libs/p826only works with it.\n"
-        "!!! Unmerge dev-libs/p573virt-1 to allow the move, or drop dev-libs/p826only from the request.\n"
-    ), run.stderr
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    built = _built_838(run)
+    assert built, run.stdout
+    assert not any(p.startswith(("dev-libs/p826", "dev-libs/p569prov-")) for p in built), run.stdout
+    for name in dropped:
+        assert run.stderr.count(_left_out_841(name)) == 1, run.stderr
+    assert "emerge --unmerge dev-libs/p573virt\n" in run.stderr, run.stderr
+    js = subprocess.run([str(mrg_binary), "--plan-world", "--json", "-v", "--sort", "depend"],
+                        capture_output=True, text=True, env=env, check=False)
+    assert js.returncode == 0, (js.stdout, js.stderr)
+    assert json.loads(js.stdout)["left-out"] == [
+        {"package": name, "consumer": "dev-libs/p573virt-1", "provider": "dev-libs/p569prov"}
+        for name in dropped
+    ], js.stdout
+    assert _new_failures_838(js, vdb) == []
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -860,10 +886,9 @@ def test_826_the_default_solver_installs_the_older_version_that_keeps_the_provid
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
 def test_826_a_package_with_no_consistent_version_is_refused(emerge_binary, fixture_env, tmp_path, solver):
-    """Backlog #826, owner decision 2026-11-28: when no version of a world package accepts the
-    provider staying put, the plan refuses and names consumer and provider; it never ends with an
-    unmet dependency. Root `a826only`, `-uD @world` on both solvers (#840); `p826only-1` needs 5.44.
-    #1472 (owner, 2026-12-28; a package no set needs holds nothing): not refused: `p826only` is merged and `p573virt-1` is named."""
+    """Backlog #826: a plan never ends with an unmet dependency. Root `a826only`, `-uD @world` on both
+    solvers (#840); `p826only-1` needs 5.44 and no set needs `p573virt-1`, so it holds nothing (#1472,
+    owner 2026-12-28): the run succeeds, `p826only` is merged and `p573virt-1` is named."""
     run = _run_826(emerge_binary, fixture_env, tmp_path, solver, "a826only", "@world")
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert "dev-libs/p826only-1" in _rows_826(run.stdout), run.stdout

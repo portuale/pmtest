@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: depends on a package whose only version needs the new provider
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p826only
+SLOT=0
+_md5_=4c2a100708ae394ef760eeb1b2c24a2f
