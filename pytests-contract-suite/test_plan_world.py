@@ -186,6 +186,19 @@ _ROOTS_766 = {
     "a826only": (["dev-libs/p826only"], [("dev-libs/p573virt-1", _PIN_766, "")]),
     # #1498: the same, with the world holding a package that needs `p826only`.
     "a826dep": (["dev-libs/p826dep"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    # #1509: a world package whose newer version needs `p826only` and whose older one does not; `a1509i`
+    # has the older one installed.
+    "a1509": (["dev-libs/p1509dep"], [("dev-libs/p573virt-1", _PIN_766, "")]),
+    "a1509i": (["dev-libs/p1509dep"],
+               [("dev-libs/p573virt-1", _PIN_766, ""), ("dev-libs/p1509dep-1", "", "")]),
+    # #1511: the consumer recorded a `:=` on a provider its tree ebuild no longer names.
+    "vdrop": (["dev-libs/p569prov", "dev-libs/p838b"],
+              [("dev-libs/p838b-1", "", "", "0/1"), ("dev-libs/p573virt-1", "dev-libs/p838b:0/1=", "")]),
+    # #1497: `vorstale` with the binding stale before the plan (`p838b` already on sub-slot 2).
+    "vorold": (["dev-libs/p569prov", "dev-libs/p838b"],
+               [("dev-libs/p838b-2", "", "", "0/2"), ("dev-libs/p1477prov-1", "", ""),
+                ("dev-libs/p573virt-1",
+                 "|| ( =dev-libs/p569prov-5.42* =dev-libs/p1477prov-1* ) dev-libs/p838b:0/1=", "")]),
     # #838: shapes the hold's required-move test and the scan's one-refusal-per-consumer left open.
     # The blocker `!>=p569prov-5.44` needs the old provider: with the provider in the world the move
     # and the blocker meet, and without the move the consumer is fine.
@@ -665,10 +678,11 @@ def test_841_a_provider_the_plan_requires_is_held_and_the_requirer_moves_to_the_
 
 
 def _left_out_841(dropped):
+    # #1510: the user named no such package, so there is nothing to drop from a request.
     return (
         f"!!! Cannot install {dropped} without leaving dev-libs/p573virt-1 unsatisfied: it needs the installed\n"
         f"!!! dev-libs/p569prov and no visible version of {dropped} works with it.\n"
-        f"!!! Unmerge dev-libs/p573virt-1 to allow the move, or drop {dropped} from the request.\n"
+        f"!!! Unmerge dev-libs/p573virt-1 to allow the move.\n"
     )
 
 
@@ -702,6 +716,67 @@ def test_841_a_package_with_no_version_that_accepts_the_hold_is_left_out(
         for name in dropped
     ], js.stdout
     assert _new_failures_838(js, vdb) == []
+
+
+@pytest.mark.parametrize("root", ["a1509", "a1509i"])
+def test_1509_a_version_passed_over_for_a_left_out_package_is_named(mrg_binary, fixture_env, tmp_path, root):
+    """Backlog #1509, charter property 5. `p1509dep-2` needs `p826only`, which is left out (#841), and
+    `-1` does not: the plan installs (`a1509`) or keeps (`a1509i`) `-1` and says why not `-2`."""
+    env = _root_766(fixture_env, tmp_path, root, kept="vdb")
+    run = subprocess.run([str(mrg_binary), "--plan-world"], capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    built = _built_838(run)
+    assert "dev-libs/p1509dep-2" not in built, run.stdout
+    assert ("dev-libs/p1509dep-1" in built) == (root == "a1509"), run.stdout
+    assert run.stderr.count(
+        "plan-world: not dev-libs/p1509dep-2: it needs dev-libs/p826only, "
+        "left out because of dev-libs/p573virt-1\n") == 1, run.stderr
+
+
+@pytest.mark.parametrize("args", [["dev-libs/p826only"], ["emptytree"]])
+def test_1508_plan_world_refuses_an_atom(mrg_binary, fixture_env, args):
+    """Backlog #1508, charter property 5: the plan is always of `@world`, so an atom (or a mode written
+    without `=`) is refused instead of ignored."""
+    run = subprocess.run([str(mrg_binary), "--plan-world", *args], capture_output=True, text=True,
+                         env=fixture_env, check=False)
+    assert (run.returncode, run.stdout) == (2, ""), (run.stdout, run.stderr)
+    assert run.stderr == (
+        f"plan-world: it always starts from @world and takes no package atom, got {args[0]} "
+        "(a mode is written --plan-world=MODE)\n"), run.stderr
+
+
+def test_1508_check_world_refuses_an_atom(mrg_binary, fixture_env):
+    """Backlog #1508, charter property 5: `--check-world` always checks `@world`."""
+    run = subprocess.run([str(mrg_binary), "--check-world", "dev-libs/p826only"], capture_output=True,
+                         text=True, env=fixture_env, check=False)
+    assert (run.returncode, run.stdout) == (2, ""), (run.stdout, run.stderr)
+    assert run.stderr == (
+        "check-world: it always starts from @world and takes no package atom, got dev-libs/p826only\n"), run.stderr
+
+
+def test_1508_plan_world_accepts_the_world_set(mrg_binary, fixture_env):
+    run = subprocess.run([str(mrg_binary), "--plan-world", "@world"], capture_output=True, text=True,
+                         env=fixture_env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+
+
+@pytest.mark.parametrize("root", ["vdrop", "vorstale"])
+def test_1511_a_binding_the_plan_breaks_is_rebuilt_though_the_tree_dropped_it(
+        mrg_binary, fixture_env, tmp_path, root):
+    """Backlog #1511, charter property 1 and PMS `sec:slot-dep`. The installed `p573virt-1` recorded
+    `p838b:0/1=`, its tree ebuild no longer names `p838b`, and the plan moves it to sub-slot 2. The
+    consumer is built again, as both solvers do, so its tree's pin keeps `p569prov` at 5.42. `vorstale`
+    (#1497) records a `||` on `p569prov` too; the rebuild takes the tree's pin all the same."""
+    env = _root_766(fixture_env, tmp_path, root, kept="vdb")
+    run = subprocess.run([str(mrg_binary), "--plan-world", "--json", "--sort", "depend"],
+                         capture_output=True, text=True, env=env, check=False)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    rows = {(e["package"], e["version"], e["outcome"]) for e in json.loads(run.stdout)["entries"]}
+    assert ("p573virt", "1", "reinstall") in rows, (run.stdout, run.stderr)
+    assert ("p838b", "2", "upgrade") in rows, run.stdout
+    assert not any(p == "p569prov" for p, _, _ in rows), run.stdout
+    assert "dev-libs/p569prov:0 stays at 5.42, not 5.44" in run.stderr, run.stderr
+    assert _new_failures_838(run, tmp_path / "root/var/db/pkg") == []
 
 
 @pytest.mark.parametrize("solver", _SOLVERS_766)
@@ -1970,7 +2045,7 @@ def test_1484_an_abandoned_stale_binding_is_still_reported(mrg_binary, fixture_e
 @pytest.mark.parametrize(("name", "kept", "consumer"), [
     pytest.param("vor", "vdb", "p573virt", id="outside-walk"),
     pytest.param("vorw", False, "p698rebuild", id="in-world"),
-    pytest.param("vorstale", "vdb", "p573virt", id="beside-stale-binding"),
+    pytest.param("vorold", "vdb", "p573virt", id="beside-an-old-stale-binding"),
 ])
 def test_1485_another_or_branch_still_met_holds_nothing(mrg_binary, fixture_env, tmp_path, name, kept, consumer):
     """Backlog #1485, charter properties 1 and 3. The consumer recorded

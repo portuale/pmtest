@@ -1,0 +1,6 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #1509 older version without the left-out dependency
+EAPI=8
+KEYWORDS=amd64
+SLOT=0
+_md5_=34efd737d5720e3af5ed8c3ac25d931d

@@ -1,0 +1,7 @@
+DEFINED_PHASES=-
+DESCRIPTION=fixture package: #1509 newer version needs a package the plan leaves out
+EAPI=8
+KEYWORDS=amd64
+RDEPEND=dev-libs/p826only
+SLOT=0
+_md5_=668504002be46d412c066d5c7c66b140
