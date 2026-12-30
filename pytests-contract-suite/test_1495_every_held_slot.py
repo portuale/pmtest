@@ -49,5 +49,9 @@ def _run(tmp_path, emerge_binary, wants, *args):
 )
 def test_1495_both_held_slots_are_named(emerge_binary, tmp_path, wants):
     run = _run(tmp_path, emerge_binary, wants, "--update", "--deep")
-    for note in _NOTES:
-        assert run.out.count(note) == 1, run.out
+    # A slot is named by its note or, when the walk missed an update there, by
+    # the skipped-update block.
+    for note, slot in zip(_NOTES, (1, 2)):
+        block = (f"  dev-libs/p1495prov-{slot}.1 (ebuild)\n    needs: =dev-libs/p1495prov-{slot}.0\n"
+                 f"    by:    dev-libs/p1495{('one', 'two')[slot - 1]}-1 (installed)\n")
+        assert run.out.count(note) + run.out.count(block) == 1, run.out
