@@ -1,11 +1,10 @@
 """Charter property 1: when consumers hold two installed slots of one provider back, the plan
 names both slots with their consumers. The expected output follows from the property, not from
-Portage. Only the default solver is asserted: pubgrub names nothing for a provider that is not
-in @world under `--deep`, which is a separate gap."""
+Portage."""
 
 import pytest
 
-from playground_support import Playground
+from playground_support import Playground, both_solvers
 
 _EBUILDS = {
     "dev-libs/p1495prov-1.0": {"SLOT": "1"},
@@ -42,13 +41,14 @@ def _run(tmp_path, emerge_binary, wants, *args):
     return run
 
 
+@both_solvers
 @pytest.mark.parametrize(
     "wants",
     [{}, {"p1495a": ">=dev-libs/p1495prov-1.1:1"}],
     ids=["deep-walk", "one-slot-missed-dependency"],
 )
-def test_1495_both_held_slots_are_named(emerge_binary, tmp_path, wants):
-    run = _run(tmp_path, emerge_binary, wants, "--update", "--deep")
+def test_1495_both_held_slots_are_named(emerge_binary, tmp_path, solver, wants):
+    run = _run(tmp_path, emerge_binary, wants, *solver, "--update", "--deep")
     # A slot is named by its note or, when the walk missed an update there, by
     # the skipped-update block.
     for note, slot in zip(_NOTES, (1, 2)):

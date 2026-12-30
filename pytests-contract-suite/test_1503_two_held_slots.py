@@ -29,8 +29,6 @@ def test_1503_both_held_slots_are_kept_and_named(emerge_binary, tmp_path, solver
         installed={cpv: ebuilds[cpv] for cpv in installed},
         world=world,
     )
-    if deep and solver:
-        pytest.skip("pubgrub names no consumer for a provider outside @world under --deep")
     run = playground.run("--getbinpkg=n", *solver, "--update", *deep, "@world")
     assert run.returncode == 0, run.out
     assert Playground.rows(run) == [], run.out

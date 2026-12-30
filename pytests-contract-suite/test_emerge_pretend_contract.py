@@ -25151,6 +25151,8 @@ def test_oracle_backtrack_masks_are_discarded_with_their_reason(
         "!!! triggered by backtracking:",
         "",
         f"dev-libs/btrc:0{_for_root(root)}",
+        "  it needs >=dev-libs/btra-2, and dev-libs/btrd-1 needs <dev-libs/btra-2",
+        "  To let it move: emerge --unmerge dev-libs/btrd",
     ]
     assert rust.stderr == ""
 
@@ -37580,6 +37582,9 @@ def test_skip_block_keeps_the_built_atom_and_drops_non_selected_or_branches(
         "!!! triggered by backtracking:",
         "",
         f"dev-libs/p569pull:0{_for_root(root)}",
+        # #1514: the row names its holder, and the arm in use, not another.
+        "  it needs =dev-libs/p569prov-5.44*, and dev-libs/p569virt-1 needs =dev-libs/p569prov-5.42*",
+        "  To let it move: emerge --unmerge dev-libs/p569virt",
     ]
 
 

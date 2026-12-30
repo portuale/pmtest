@@ -733,6 +733,29 @@ def test_1509_a_version_passed_over_for_a_left_out_package_is_named(mrg_binary, 
         "left out because of dev-libs/p573virt-1\n") == 1, run.stderr
 
 
+@pytest.mark.parametrize(("root", "cpv", "needs", "held", "line"), [
+    pytest.param("pull", "dev-libs/p569pull-2", "dev-libs/p569prov", True,
+                 "plan-world: not dev-libs/p569pull-2: it needs a dev-libs/p569prov that "
+                 "dev-libs/p573virt-1 does not accept\n", id="needs-the-held-provider"),
+    pytest.param("a1509", "dev-libs/p1509dep-2", "dev-libs/p826only", False,
+                 "plan-world: not dev-libs/p1509dep-2: it needs dev-libs/p826only, "
+                 "left out because of dev-libs/p573virt-1\n", id="needs-a-left-out-one"),
+])
+def test_1512_every_passed_over_version_is_named_in_both_outputs(
+        mrg_binary, fixture_env, tmp_path, root, cpv, needs, held, line):
+    """Charter property 5: a version the plan passes over for an older one is named, also when what
+    it needs is the held provider itself, and `--json` carries the same facts."""
+    env = _root_766(fixture_env, tmp_path, root, kept="vdb")
+    for args in ([], ["--json"]):
+        run = subprocess.run([str(mrg_binary), "--plan-world", *args], capture_output=True, text=True,
+                             env=env, check=False)
+        assert run.returncode == 0, (run.stdout, run.stderr)
+        assert run.stderr.count(line) == 1, run.stderr
+    assert json.loads(run.stdout)["passed-over"] == [
+        {"package": cpv, "needs": needs, "consumer": "dev-libs/p573virt-1", "held": held}
+    ], run.stdout
+
+
 @pytest.mark.parametrize("args", [["dev-libs/p826only"], ["emptytree"]])
 def test_1508_plan_world_refuses_an_atom(mrg_binary, fixture_env, args):
     """Backlog #1508, charter property 5: the plan is always of `@world`, so an atom (or a mode written
