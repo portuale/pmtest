@@ -3196,7 +3196,6 @@ def test_cache_less_repo_metadata_is_written_to_the_depcache(emerge_binary, tmp_
 
     ebuild = repo / "porttest" / "docs" / "docs-1.0.ebuild"
     entry = depcache / str(repo).lstrip("/") / "porttest" / "docs-1.0"
-    builddir = tmp_path / "pt" / "portage" / "porttest" / "docs-1.0"
 
     # First run: no repo cache, no depcache -> the depend phase runs and
     # the result is written back. Real flat_hash `_setitem`: sorted keys,
@@ -3213,17 +3212,15 @@ def test_cache_less_repo_metadata_is_written_to_the_depcache(emerge_binary, tmp_
     assert "EAPI=8\n" in body
 
     # Second run: the depcache entry satisfies `_pull_valid_cache`, so the
-    # depend phase must not run at all. The phase is the only thing that
-    # creates the builddir (`run_depend_phase` -> `create_directories`);
-    # deleting it after the first run and asserting it stays gone is the
-    # process-free "no phase" signal.
-    assert builddir.is_dir(), builddir
-    shutil.rmtree(builddir)
+    # depend phase must not run at all. A phase run rewrites the entry, so
+    # a mark left in it that survives is the process-free "no phase" signal.
+    marked = body.replace("DESCRIPTION=", "DESCRIPTION=marked ", 1)
+    assert marked != body, body
+    entry.write_text(marked)
     second = resolve()
     assert second.returncode == 0, (second.stdout, second.stderr)
     assert second.stdout == first.stdout
-    assert not builddir.exists(), "second run re-ran the depend phase"
-    assert entry.read_text() == body
+    assert entry.read_text() == marked, "second run re-ran the depend phase"
 
     # Third: content change -> `_md5_` mismatch -> phase re-runs and the
     # entry is rewritten.
@@ -3231,10 +3228,10 @@ def test_cache_less_repo_metadata_is_written_to_the_depcache(emerge_binary, tmp_
     third = resolve()
     assert third.returncode == 0, (third.stdout, third.stderr)
     assert third.stdout == first.stdout
-    assert builddir.is_dir(), "changed ebuild must re-run the depend phase"
     rewritten = entry.read_text()
     assert f"_md5_={hashlib.md5(ebuild.read_bytes()).hexdigest()}" in rewritten
     assert rewritten != body
+    assert "DESCRIPTION=marked " not in rewritten, rewritten
 
 
 # -- #46 S3: a present-but-stale metadata/md5-cache entry is validated
