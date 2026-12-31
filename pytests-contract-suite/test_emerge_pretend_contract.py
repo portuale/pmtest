@@ -10396,6 +10396,8 @@ def test_autounmask_use_backtrack_world_bound_falls_back_to_the_older(
         "    needs: <dev-libs/abk0a-3",
         "    by:    dev-libs/abk0b-1 (installed)",
         "",
+        "  To let it move: emerge --unmerge dev-libs/abk0b",
+        "",
     ]
     assert rust.stderr == (
         "\nThe following USE changes are necessary to proceed:\n"
@@ -29959,6 +29961,8 @@ def test_oracle_210_slot_change_reinstall_withheld_with_a_skip_notice(
         "    needs: dev-libs/reinstslottarget:0/1=",
         "    by:    dev-libs/reinstslotbound-1.0 (installed)",
         "",
+        "  To let it move: emerge --unmerge dev-libs/reinstslotconsumer",
+        "",
     ], (extra_args, result.stdout)
     assert result.stderr == "", (extra_args, result.stderr)
 
@@ -38399,6 +38403,8 @@ def test_650_skipped_transient_holder_holds_the_installed_binding(
         "    needs: dev-libs/p650prov:0/5.42",
         "    by:    dev-perl/p650holder-1 (installed)",
         "",
+        "  To let it move: emerge --unmerge dev-perl/p650holder",
+        "",
     ], got.stdout
 
 
@@ -38489,6 +38495,8 @@ def test_651_chained_holder_skips_the_transient_and_holds_the_installed_binding(
         "    by:    virtual/p651enc-3.210.0-r2 (installed)",
         "    needs: =dev-libs/p651prov-5.42*",
         "    by:    virtual/p651th-3.500.0-r1 (installed)",
+        "",
+        "  To let it move: emerge --unmerge dev-perl/p651holder",
         "",
     ], got.stdout
 
@@ -39338,7 +39346,7 @@ def test_skipped_update_block_names_every_installed_consumer(
     env["PORTAGE_RUNNING_ROOT"] = str(root)
     ok = _run([str(emerge_binary)], ["--pretend", "dev-libs/p569prov"], env)
     assert ok.returncode == 0, (ok.stdout, ok.stderr)
-    assert ok.stdout.splitlines()[-14:] == [
+    assert ok.stdout.splitlines()[-16:] == [
         "WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:",
         "",
         f"dev-libs/p569prov:0{_for_root(env['ROOT'])}",
@@ -39352,6 +39360,8 @@ def test_skipped_update_block_names_every_installed_consumer(
         "    by:    dev-libs/p573world-1 (installed)",
         "    needs: dev-libs/p569prov:0/5.42=",
         "    by:    dev-libs/p573world-1 (installed)",
+        "",
+        "  To let it move: emerge --unmerge dev-libs/p573virt dev-libs/p573world",
         "",
     ]
     assert "p573real" not in ok.stdout, (
