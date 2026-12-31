@@ -36,9 +36,15 @@ def _run(tmp_path, emerge_binary, *args, needs="dev-libs/p1514p"):
 @pytest.mark.parametrize("deep", [[], ["--deep"]], ids=["shallow", "deep"])
 def test_1514_the_skipped_row_names_its_holder(emerge_binary, tmp_path, solver, deep):
     run = _run(tmp_path, emerge_binary, *solver, "--update", *deep)
+    holder = r", and dev-libs/p1514h-1 needs =dev-libs/p1514p-1\.0"
+    # Under --deep the default solver's conflict warning shows the holder's
+    # constraint, so the row does not repeat it.
+    if deep and not solver:
+        assert "    needs: =dev-libs/p1514p-1.0\n    by:    dev-libs/p1514h-1 (installed)\n" in run.out
+        holder = ""
     assert re.search(
         r"\ndev-libs/p1514a:0 for \S+\n"
-        r"  it needs >=dev-libs/p1514p-1\.1:1, and dev-libs/p1514h-1 needs =dev-libs/p1514p-1\.0\n"
+        r"  it needs >=dev-libs/p1514p-1\.1:1" + holder + r"\n"
         r"  To let it move: emerge --unmerge dev-libs/p1514h\n",
         run.out,
     ), run.out

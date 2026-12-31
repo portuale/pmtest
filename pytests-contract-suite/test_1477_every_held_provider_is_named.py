@@ -22,13 +22,13 @@ def _emerge(emerge_binary, env, solver, *args):
 def test_1477_a_shallow_update_names_the_consumer_of_a_provider_it_does_not_walk(
         emerge_binary, fixture_env, tmp_path, root):
     """`-u` without `--deep`: a world package's update needs `p569prov-5.44`, `p573virt-1`
-    cannot follow. The update is missed and the provider stays; both are said."""
+    cannot follow. The update is missed and the provider stays; both are said, and the command
+    is given once."""
     env = _root_766(fixture_env, tmp_path, root, kept=True)
     out = _emerge(emerge_binary, env, "", "--update")
     assert "p569prov-5.44" not in _rows_826(out), out
-    assert out.count(_HEADER) == 1, out
-    assert out.count("\n  not merged: 5.44 (dev-libs/p573virt-1 needs =dev-libs/p569prov-5.42*)\n") == 1, out
-    assert "To let it move: emerge --unmerge dev-libs/p573virt\n" in out, out
+    assert out.count("p573virt-1 needs =dev-libs/p569prov-5.42*") == 1, out
+    assert out.count("To let it move: emerge --unmerge dev-libs/p573virt") == 1, out
 
 
 @pytest.mark.parametrize("root", ["i1477", "i1477w"])
